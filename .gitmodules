@@ -1,0 +1,39 @@
+[submodule "MSIM/Vendor/imgui"]
+	path = external/imgui
+	url = https://github.com/ocornut/imgui
+[submodule "MSIM/Vendor/implot"]
+	path = external/implot
+	url = https://github.com/epezent/implot
+[submodule "external/glfw"]
+	path = external/glfw
+	url = https://github.com/glfw/glfw
+[submodule "external/nvrhi"]
+	path = external/nvrhi
+	url = https://github.com/NVIDIA-RTX/NVRHI
+[submodule "external/Vulkan-Headers"]
+	path = external/Vulkan-Headers
+	url = https://github.com/KhronosGroup/Vulkan-Headers
+[submodule "external/glslang"]
+	path = external/glslang
+	url = https://github.com/KhronosGroup/glslang
+[submodule "external/glm"]
+	path = external/glm
+	url = https://github.com/g-truc/glm
+[submodule "external/stb"]
+	path = external/stb
+	url = https://github.com/nothings/stb
+[submodule "external/entt"]
+	path = external/entt
+	url = https://github.com/skypjack/entt
+[submodule "external/json"]
+	path = external/json
+	url = https://github.com/nlohmann/json
+[submodule "external/cgltf"]
+	path = external/cgltf
+	url = https://github.com/jkuhlmann/cgltf
+[submodule "external/JoltPhysics"]
+	path = external/JoltPhysics
+	url = https://github.com/jrouwe/JoltPhysics
+[submodule "external/lua"]
+	path = external/lua
+	url = https://github.com/lua/lua.git

@@ -1,0 +1,222 @@
+{
+  "format": "msim",
+  "format_version": 1,
+  "settings": {
+    "dimension": "spatial",
+    "analysis": "dynamic",
+    "step_size": 0.005,
+    "end_time": 3.5,
+    "stabilization": true,
+    "alpha": 1.0,
+    "beta": 1.0,
+    "kinematic_tolerance": 1e-04,
+    "gravity": [0.0, 0.0, 0.0],
+    "units": "mks",
+    "length_unit": "m",
+    "time_unit": "s",
+    "force_unit": "N",
+    "angle_display": "degrees",
+    "parameters": {}
+  },
+  "entities": [
+    {
+      "id": "f842bcb2-fe1d-4119-a985-4575b0bad743",
+      "components": {
+        "Name": {
+          "name": "ground"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Mesh": {
+          "asset": "meshes/cylindrical_column.glb",
+          "submesh": -1,
+          "visible": true
+        },
+        "Material": {
+          "base_color": [0.24, 0.27, 0.31, 1.0],
+          "base_color_texture": "",
+          "metallic": 0.65,
+          "roughness": 0.48,
+          "metallic_roughness_texture": "",
+          "normal_texture": "",
+          "normal_scale": 1.0,
+          "occlusion_texture": "",
+          "occlusion_strength": 1.0,
+          "emissive": [0.0, 0.0, 0.0],
+          "emissive_strength": 1.0,
+          "emissive_texture": "",
+          "alpha_mode": "opaque",
+          "alpha_cutoff": 0.5,
+          "double_sided": false
+        },
+        "Body": {
+          "ground": true,
+          "mass": 1.0,
+          "inertia": [1.0, 1.0, 1.0],
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "force": [0.0, 0.0, 0.0],
+          "torque": [0.0, 0.0, 0.0],
+          "gravity": true,
+          "use_angle": false,
+          "angle": 0.0
+        }
+      }
+    },
+    {
+      "id": "c2feaf4b-6d97-4233-9156-8db27432263a",
+      "components": {
+        "Name": {
+          "name": "collar"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.25, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Mesh": {
+          "asset": "meshes/cylindrical_collar.glb",
+          "submesh": -1,
+          "visible": true
+        },
+        "Material": {
+          "base_color": [0.18, 0.56, 0.36, 1.0],
+          "base_color_texture": "",
+          "metallic": 0.55,
+          "roughness": 0.32,
+          "metallic_roughness_texture": "",
+          "normal_texture": "",
+          "normal_scale": 1.0,
+          "occlusion_texture": "",
+          "occlusion_strength": 1.0,
+          "emissive": [0.0, 0.0, 0.0],
+          "emissive_strength": 1.0,
+          "emissive_texture": "",
+          "alpha_mode": "opaque",
+          "alpha_cutoff": 0.5,
+          "double_sided": false
+        },
+        "Body": {
+          "ground": false,
+          "mass": 1.5,
+          "inertia": [0.04, 0.06, 0.04],
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 5.0, 0.0],
+          "force": [0.0, 0.0, 0.0],
+          "torque": [0.0, 0.0, 0.0],
+          "gravity": true,
+          "use_angle": false,
+          "angle": 0.0
+        }
+      }
+    },
+    {
+      "id": "4d5163bc-11b9-4ad7-8f3a-e9fd82b8b086",
+      "components": {
+        "Name": {
+          "name": "column_sleeve"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Joint": {
+          "type": "cylindrical",
+          "body_i": "f842bcb2-fe1d-4119-a985-4575b0bad743",
+          "body_j": "c2feaf4b-6d97-4233-9156-8db27432263a",
+          "pi": [0.0, 0.0, 0.0],
+          "qi": [0.0, 1.0, 0.0],
+          "pj": [0.0, 0.0, 0.0],
+          "qj": [0.0, 1.0, 0.0],
+          "length": 0.0
+        }
+      }
+    },
+    {
+      "id": "8f26699a-fd86-493a-9b3e-ce2b6f8f99ca",
+      "components": {
+        "Name": {
+          "name": "axial_spring"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "SpringDamper": {
+          "body_i": "f842bcb2-fe1d-4119-a985-4575b0bad743",
+          "body_j": "c2feaf4b-6d97-4233-9156-8db27432263a",
+          "pi": [0.0, 0.65, 0.0],
+          "pj": [0.0, 0.0, 0.0],
+          "free_length": 0.55,
+          "stiffness": 45.0,
+          "damping": 0.6,
+          "actuator_force": 0.0,
+          "enabled": true
+        }
+      }
+    },
+    {
+      "id": "77b3282e-6dfc-45f6-9811-311071b97e18",
+      "components": {
+        "Name": {
+          "name": "gravity"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Force": {
+          "type": "gravity",
+          "enabled": true,
+          "acceleration": [0.0, -9.81, 0.0],
+          "body_i": null,
+          "body_j": null,
+          "pi": [0.0, 0.0, 0.0],
+          "pj": [0.0, 0.0, 0.0],
+          "frame": "world",
+          "force": [0.0, 0.0, 0.0],
+          "torque": [0.0, 0.0, 0.0],
+          "axis_i": [0.0, 0.0, 1.0],
+          "free_angle": 0.0,
+          "stiffness": 0.0,
+          "damping": 0.0,
+          "actuator_torque": 0.0,
+          "translational_stiffness": [0.0, 0.0, 0.0],
+          "translational_damping": [0.0, 0.0, 0.0],
+          "rotational_stiffness": [0.0, 0.0, 0.0],
+          "rotational_damping": [0.0, 0.0, 0.0],
+          "fluid_velocity": [0.0, 0.0, 0.0],
+          "linear_drag": 0.0,
+          "quadratic_drag": 0.0,
+          "rotational_linear_drag": 0.0,
+          "rotational_quadratic_drag": 0.0,
+          "rotational": true,
+          "coulomb_force": 0.0,
+          "viscous_damping": 0.0,
+          "transition_speed": 0.01
+        }
+      }
+    }
+  ]
+}

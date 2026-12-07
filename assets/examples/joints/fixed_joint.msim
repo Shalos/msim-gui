@@ -1,0 +1,271 @@
+{
+  "format": "msim",
+  "format_version": 1,
+  "settings": {
+    "dimension": "planar",
+    "analysis": "dynamic",
+    "step_size": 0.01,
+    "end_time": 4.0,
+    "stabilization": true,
+    "alpha": 10.0,
+    "beta": 10.0,
+    "kinematic_tolerance": 1e-04,
+    "gravity": [0.0, 0.0, 0.0],
+    "units": "mks",
+    "length_unit": "m",
+    "time_unit": "s",
+    "force_unit": "N",
+    "angle_display": "degrees",
+    "parameters": {}
+  },
+  "entities": [
+    {
+      "id": "4da40204-fbfe-476e-ab3b-1bfa12175850",
+      "components": {
+        "Name": {
+          "name": "ground"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Mesh": {
+          "asset": "meshes/floor_anchor_plate.glb",
+          "submesh": -1,
+          "visible": true
+        },
+        "Material": {
+          "base_color": [0.24, 0.27, 0.31, 1.0],
+          "base_color_texture": "",
+          "metallic": 0.65,
+          "roughness": 0.48,
+          "metallic_roughness_texture": "",
+          "normal_texture": "",
+          "normal_scale": 1.0,
+          "occlusion_texture": "",
+          "occlusion_strength": 1.0,
+          "emissive": [0.0, 0.0, 0.0],
+          "emissive_strength": 1.0,
+          "emissive_texture": "",
+          "alpha_mode": "opaque",
+          "alpha_cutoff": 0.5,
+          "double_sided": false
+        },
+        "Body": {
+          "ground": true,
+          "mass": 1.0,
+          "inertia": [1.0, 1.0, 1.0],
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "force": [0.0, 0.0, 0.0],
+          "torque": [0.0, 0.0, 0.0],
+          "gravity": true,
+          "use_angle": false,
+          "angle": 0.0
+        }
+      }
+    },
+    {
+      "id": "5bc3a813-25b6-46de-9317-a48444b78295",
+      "components": {
+        "Name": {
+          "name": "bracket"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.3, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Mesh": {
+          "asset": "meshes/cantilever_bracket.glb",
+          "submesh": -1,
+          "visible": true
+        },
+        "Material": {
+          "base_color": [0.38, 0.43, 0.49, 1.0],
+          "base_color_texture": "",
+          "metallic": 0.72,
+          "roughness": 0.36,
+          "metallic_roughness_texture": "",
+          "normal_texture": "",
+          "normal_scale": 1.0,
+          "occlusion_texture": "",
+          "occlusion_strength": 1.0,
+          "emissive": [0.0, 0.0, 0.0],
+          "emissive_strength": 1.0,
+          "emissive_texture": "",
+          "alpha_mode": "opaque",
+          "alpha_cutoff": 0.5,
+          "double_sided": false
+        },
+        "Body": {
+          "ground": false,
+          "mass": 3.0,
+          "inertia": [1.0, 1.0, 0.15],
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "force": [0.0, 0.0, 0.0],
+          "torque": [0.0, 0.0, 0.0],
+          "gravity": true,
+          "use_angle": false,
+          "angle": 0.0
+        }
+      }
+    },
+    {
+      "id": "14f9ccfa-716d-421e-9b7f-a8eb0eb66c70",
+      "components": {
+        "Name": {
+          "name": "pendulum"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [1.0330127018922193, -0.25000000000000006, 0.0],
+          "rotation": [0.8660254037844387, 0.0, 0.0, 0.49999999999999994],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Mesh": {
+          "asset": "meshes/pendulum_arm_1m.glb",
+          "submesh": -1,
+          "visible": true
+        },
+        "Material": {
+          "base_color": [0.82, 0.62, 0.28, 1.0],
+          "base_color_texture": "",
+          "metallic": 0.85,
+          "roughness": 0.28,
+          "metallic_roughness_texture": "",
+          "normal_texture": "",
+          "normal_scale": 1.0,
+          "occlusion_texture": "",
+          "occlusion_strength": 1.0,
+          "emissive": [0.0, 0.0, 0.0],
+          "emissive_strength": 1.0,
+          "emissive_texture": "",
+          "alpha_mode": "opaque",
+          "alpha_cutoff": 0.5,
+          "double_sided": false
+        },
+        "Body": {
+          "ground": false,
+          "mass": 1.5,
+          "inertia": [1.0, 1.0, 0.15],
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "force": [0.0, 0.0, 0.0],
+          "torque": [0.0, 0.0, 0.0],
+          "gravity": true,
+          "use_angle": true,
+          "angle": 1.0471975511965976
+        }
+      }
+    },
+    {
+      "id": "37d3be5e-4f67-4012-aa86-23c7f47eac2f",
+      "components": {
+        "Name": {
+          "name": "weld_mount"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Joint": {
+          "type": "fixed",
+          "body_i": "5bc3a813-25b6-46de-9317-a48444b78295",
+          "body_j": "4da40204-fbfe-476e-ab3b-1bfa12175850",
+          "pi": [0.0, 0.0, 0.0],
+          "qi": [0.0, 0.0, 0.0],
+          "pj": [0.0, 0.0, 0.0],
+          "qj": [0.0, 0.0, 0.0],
+          "length": 0.0
+        }
+      }
+    },
+    {
+      "id": "4354d908-39cf-4cd4-9f0f-416362254fc7",
+      "components": {
+        "Name": {
+          "name": "tip_pivot"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Joint": {
+          "type": "revolute",
+          "body_i": "5bc3a813-25b6-46de-9317-a48444b78295",
+          "body_j": "14f9ccfa-716d-421e-9b7f-a8eb0eb66c70",
+          "pi": [0.3, 0.0, 0.0],
+          "qi": [0.0, 0.0, 0.0],
+          "pj": [0.0, 0.5, 0.0],
+          "qj": [0.0, 0.0, 0.0],
+          "length": 0.0
+        }
+      }
+    },
+    {
+      "id": "6d041e55-cc18-401a-878d-ccad21e248f3",
+      "components": {
+        "Name": {
+          "name": "gravity"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Force": {
+          "type": "gravity",
+          "enabled": true,
+          "acceleration": [0.0, -9.81, 0.0],
+          "body_i": null,
+          "body_j": null,
+          "pi": [0.0, 0.0, 0.0],
+          "pj": [0.0, 0.0, 0.0],
+          "frame": "world",
+          "force": [0.0, 0.0, 0.0],
+          "torque": [0.0, 0.0, 0.0],
+          "axis_i": [0.0, 0.0, 1.0],
+          "free_angle": 0.0,
+          "stiffness": 0.0,
+          "damping": 0.0,
+          "actuator_torque": 0.0,
+          "translational_stiffness": [0.0, 0.0, 0.0],
+          "translational_damping": [0.0, 0.0, 0.0],
+          "rotational_stiffness": [0.0, 0.0, 0.0],
+          "rotational_damping": [0.0, 0.0, 0.0],
+          "fluid_velocity": [0.0, 0.0, 0.0],
+          "linear_drag": 0.0,
+          "quadratic_drag": 0.0,
+          "rotational_linear_drag": 0.0,
+          "rotational_quadratic_drag": 0.0,
+          "rotational": true,
+          "coulomb_force": 0.0,
+          "viscous_damping": 0.0,
+          "transition_speed": 0.01
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+# A four-bar linkage, kinematic: the crank is driven, the coupler and the rocker follow.
+# Pivots on the ground at A = (0, 0) and D = (3, 0); crank AB = 1, coupler BC = sqrt(10), rocker DC = 2.
+# Start: the crank points up, B = (0, 1), C = (3, 2). Every body sits at the middle of its link, turned to lie along it.
+{"method": "template.new", "params": {"dimension": "planar", "analysis": "kinematic"}}
+{"method": "entity.rename", "params": {"entity": "Ground", "name": "ground"}}
+{"method": "settings.set", "params": {"field": "step_size", "value": 0.005}}
+{"method": "settings.set", "params": {"field": "end_time", "value": 2.0}}
+{"method": "settings.set", "params": {"field": "kinematic_tolerance", "value": 1e-10}}
+{"method": "settings.set", "params": {"field": "parameters", "value": {"omega": 3.141592653589793}}}
+{"method": "entity.create", "params": {"name": "crank", "components": {"Transform": {"position": [0.0, 0.5, 0.0]}, "Body": {"mass": 1.0, "inertia": [1.0, 1.0, 0.0833]}}}}
+{"method": "body.set_angle", "params": {"entity": "crank", "angle": 1.5707963267948966}}
+{"method": "entity.create", "params": {"name": "coupler", "components": {"Transform": {"position": [1.5, 1.5, 0.0]}, "Body": {"mass": 3.0, "inertia": [1.0, 1.0, 2.5]}}}}
+{"method": "body.set_angle", "params": {"entity": "coupler", "angle": 0.3217505543966422}}
+{"method": "entity.create", "params": {"name": "rocker", "components": {"Transform": {"position": [3.0, 1.0, 0.0]}, "Body": {"mass": 2.0, "inertia": [1.0, 1.0, 0.667]}}}}
+{"method": "body.set_angle", "params": {"entity": "rocker", "angle": 1.5707963267948966}}
+{"method": "entity.create", "params": {"name": "pin_a", "components": {"Joint": {"type": "revolute", "body_i": "ground", "body_j": "crank", "pi": [0.0, 0.0, 0.0], "pj": [-0.5, 0.0, 0.0]}}}}
+{"method": "entity.create", "params": {"name": "pin_b", "components": {"Joint": {"type": "revolute", "body_i": "crank", "body_j": "coupler", "pi": [0.5, 0.0, 0.0], "pj": [-1.5811388300841898, 0.0, 0.0]}}}}
+{"method": "entity.create", "params": {"name": "pin_c", "components": {"Joint": {"type": "revolute", "body_i": "coupler", "body_j": "rocker", "pi": [1.5811388300841898, 0.0, 0.0], "pj": [1.0, 0.0, 0.0]}}}}
+{"method": "entity.create", "params": {"name": "pin_d", "components": {"Joint": {"type": "revolute", "body_i": "rocker", "body_j": "ground", "pi": [-1.0, 0.0, 0.0], "pj": [3.0, 0.0, 0.0]}}}}
+{"method": "entity.create", "params": {"name": "crank_driver", "components": {"Driver": {"body": "crank", "coordinate": "phi", "expression": "pi/2 + omega*t"}}}}
+{"method": "entity.create", "params": {"name": "coupler_point", "components": {"PointOfInterest": {"body": "coupler", "position": [0.0, 0.5, 0.0]}}}}
+{"method": "agent.describe_scene", "params": {"format": "text"}}
+{"method": "sim.validate", "params": {}}
+{"method": "sim.run", "params": {}}
+{"method": "agent.describe_results", "params": {"signals": ["crank.position.phi", "rocker.position.phi", "coupler.position.phi", "coupler_point.point_position.x", "coupler_point.point_position.y"], "format": "text"}}
+{"method": "plot.create", "params": {"title": "rocker angle over crank angle", "x": "crank.position.phi"}}
+{"method": "plot.add_curve", "params": {"plot": 1, "signal": "rocker.position.phi"}}
+{"method": "plot.data", "params": {"plot": 1, "max_points": 9}}
+{"method": "results.export_csv", "params": {"path": "four_bar.csv", "signals": ["crank.position.phi", "rocker.position.phi", "coupler.position.phi", "coupler_point.point_position.x", "coupler_point.point_position.y"]}}
+{"method": "results.save", "params": {"path": "four_bar.msimres"}}
+{"method": "file.save", "params": {"path": "four_bar.msim"}}

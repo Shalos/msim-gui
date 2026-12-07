@@ -1,0 +1,253 @@
+{
+  "format": "msim-examples",
+  "version": 1,
+  "categories": [
+    {
+      "id": "models",
+      "title": "Mechanism Models",
+      "description": "Complete planar and spatial multibody mechanisms ready to simulate and inspect."
+    },
+    {
+      "id": "joints",
+      "title": "Joints",
+      "description": "Focused demonstrations of all seven kinematic joint types in 2D and 3D."
+    },
+    {
+      "id": "forces",
+      "title": "Forces & Contact",
+      "description": "Multibody force elements, linear spring-dampers, and penalty-based collision contact."
+    },
+    {
+      "id": "drivers",
+      "title": "Motion Drivers",
+      "description": "Expression-driven kinematic and dynamic motion profiles with user parameters."
+    },
+    {
+      "id": "controls",
+      "title": "Control Systems",
+      "description": "Closed-loop PID, sampled-data digital, active suspension, and Lua script controllers."
+    },
+    {
+      "id": "diagrams",
+      "title": "Diagrams & Analysis",
+      "description": "Signal block pipelines, diagram groups, saved plots, FFT spectrum, trails, and pose states."
+    }
+  ],
+  "examples": {
+    "models/crankslider.msim": {
+      "title": "Crank-Slider",
+      "summary": "Planar kinematic slider-crank driven at constant crank speed from top dead center.",
+      "tags": ["planar", "kinematic", "revolute", "prismatic", "driver"]
+    },
+    "models/doublepend.msim": {
+      "title": "Double Pendulum",
+      "summary": "Planar kinematic two-link pendulum driven by synchronized angular motion profiles.",
+      "tags": ["planar", "kinematic", "revolute", "driver"]
+    },
+    "models/crankslider_c7.msim": {
+      "title": "Crank-Slider (C7)",
+      "summary": "Planar dynamic closed-loop four-bar mechanism swinging freely under gravity.",
+      "tags": ["planar", "dynamic", "four-bar", "gravity"]
+    },
+    "models/dynpend.msim": {
+      "title": "Dynamic Pendulum",
+      "summary": "Single-link planar dynamic pendulum released from horizontal under gravity.",
+      "tags": ["planar", "dynamic", "revolute", "gravity"]
+    },
+    "models/spatial_pendulum.msim": {
+      "title": "Spatial Pendulum",
+      "summary": "Three-dimensional spherical pendulum swinging under Z-up gravity.",
+      "tags": ["spatial", "dynamic", "spherical", "z-up", "gravity"]
+    },
+    "models/spatial_slidercrank.msim": {
+      "title": "Spatial Slider-Crank",
+      "summary": "Spatial dynamic slider-crank with revolute, spherical, universal, and prismatic joints.",
+      "tags": ["spatial", "dynamic", "slider-crank", "universal", "gravity"]
+    },
+    "models/cardan_shaft.msim": {
+      "title": "Cardan Shaft",
+      "summary": "Zero-gravity 3D Cardan shaft transmitting rotation across a 30-degree universal joint.",
+      "tags": ["spatial", "dynamic", "universal", "distance", "shaft"]
+    },
+    "models/quarter_car.msim": {
+      "title": "Quarter Car Suspension",
+      "summary": "Z-up vertical quarter-car suspension with sprung chassis, unsprung wheel, and tire spring.",
+      "tags": ["spatial", "dynamic", "automotive", "suspension", "spring-damper", "z-up"]
+    },
+    "models/spring_pendulum2d.msim": {
+      "title": "2D Spring Pendulum",
+      "summary": "Planar elastic pendulum bob suspended from a linear spring-damper under gravity.",
+      "tags": ["planar", "dynamic", "spring-damper", "gravity"]
+    },
+    "models/four_bar_linkage.msim": {
+      "title": "Four-Bar Linkage",
+      "summary": "Planar Grashof crank-rocker linkage with a coupler midpoint point-of-interest sensor.",
+      "tags": ["planar", "kinematic", "four-bar", "sensor"]
+    },
+    "models/scotch_yoke.msim": {
+      "title": "Scotch Yoke",
+      "summary": "Planar kinematic Scotch yoke converting uniform crank rotation into pure sinusoidal translation.",
+      "tags": ["planar", "kinematic", "revolute", "prismatic", "yoke"]
+    },
+    "models/cart_pole.msim": {
+      "title": "Cart-Pole",
+      "summary": "Classic dynamic inverted pendulum mounted on a translating cart with rail centering spring.",
+      "tags": ["planar", "dynamic", "cart-pole", "inverted-pendulum", "gravity"]
+    },
+    "models/spatial_rssr.msim": {
+      "title": "Spatial RSSR Linkage",
+      "summary": "Spatial dynamic Revolute-Spherical-Spherical-Revolute linkage coupling orthogonal shafts.",
+      "tags": ["spatial", "dynamic", "rssr", "spherical", "revolute"]
+    },
+    "joints/revolute_joint.msim": {
+      "title": "Revolute Joint",
+      "summary": "Single-DOF planar hinge joint supporting a pendulum arm swinging under gravity.",
+      "tags": ["joint", "revolute", "planar", "dynamic"]
+    },
+    "joints/prismatic_joint.msim": {
+      "title": "Prismatic Joint",
+      "summary": "Single-DOF linear sliding carriage oscillating along a horizontal rail with a return spring.",
+      "tags": ["joint", "prismatic", "planar", "spring-damper"]
+    },
+    "joints/fixed_joint.msim": {
+      "title": "Fixed Joint",
+      "summary": "Cantilever bracket rigidly welded to ground via a fixed joint, supporting a swinging tip pendulum.",
+      "tags": ["joint", "fixed", "revolute", "planar"]
+    },
+    "joints/spherical_joint.msim": {
+      "title": "Spherical Joint",
+      "summary": "Three-DOF spatial ball-and-socket pendulum executing 3D conical and nutating motion.",
+      "tags": ["joint", "spherical", "spatial", "dynamic"]
+    },
+    "joints/cylindrical_joint.msim": {
+      "title": "Cylindrical Joint",
+      "summary": "Two-DOF spatial collar translating vertically and spinning simultaneously on a central column.",
+      "tags": ["joint", "cylindrical", "spatial", "spring-damper"]
+    },
+    "joints/distance_joint.msim": {
+      "title": "Distance Joint",
+      "summary": "Spatial conical pendulum bob constrained at fixed radial distance from an overhead boom.",
+      "tags": ["joint", "distance", "spatial", "conical-pendulum"]
+    },
+    "joints/universal_joint.msim": {
+      "title": "Universal Joint",
+      "summary": "Two-DOF Hooke/Cardan cross joint transmitting rotation between angled 3D shafts.",
+      "tags": ["joint", "universal", "spatial", "cardan"]
+    },
+    "forces/gravity_force.msim": {
+      "title": "Gravity Force",
+      "summary": "Gravity force element accelerating a dropped sphere and a launched projectile onto a beveled anvil.",
+      "tags": ["force", "gravity", "contact", "planar"]
+    },
+    "forces/applied_force.msim": {
+      "title": "Applied Force",
+      "summary": "Time-varying sinusoidal applied force driving a thruster sled along a spring-centered linear rail.",
+      "tags": ["force", "applied-force", "expression", "planar"]
+    },
+    "forces/applied_torque.msim": {
+      "title": "Applied Torque",
+      "summary": "Time-varying applied torque oscillating a spoked flywheel about its central bearing.",
+      "tags": ["force", "applied-torque", "flywheel", "planar"]
+    },
+    "forces/torsional_spring_damper.msim": {
+      "title": "Torsional Spring-Damper",
+      "summary": "Rotary lever released from 60 degrees returning smoothly to equilibrium under torsional stiffness and damping.",
+      "tags": ["force", "torsional", "spring-damper", "planar"]
+    },
+    "forces/bushing_force.msim": {
+      "title": "6-DOF Bushing Force",
+      "summary": "Spatial mass block supported by a compliant 6-DOF translational and rotational elastomeric bushing.",
+      "tags": ["force", "bushing", "spatial", "6-dof"]
+    },
+    "forces/aerodynamic_drag.msim": {
+      "title": "Aerodynamic Drag",
+      "summary": "Bluff-body pendulum vane swinging in a horizontal crosswind with linear and quadratic fluid drag.",
+      "tags": ["force", "drag", "aerodynamics", "planar"]
+    },
+    "forces/coulomb_viscous_friction.msim": {
+      "title": "Coulomb & Viscous Friction",
+      "summary": "High-speed linear carriage decelerating smoothly to rest under Coulomb and viscous rail friction.",
+      "tags": ["force", "friction", "coulomb", "planar"]
+    },
+    "forces/linear_spring_damper.msim": {
+      "title": "Linear Spring-Damper",
+      "summary": "Vertical 1-DOF mass-spring-damper oscillator suspended inside an overhead test frame.",
+      "tags": ["force", "spring-damper", "oscillator", "planar"]
+    },
+    "forces/penalty_contact.msim": {
+      "title": "Penalty Contact",
+      "summary": "Spatial spinning sphere dropping and bouncing repeatedly on a rigid anvil using penalty contact.",
+      "tags": ["contact", "collider", "penalty", "spatial"]
+    },
+    "drivers/constant_speed_crank.msim": {
+      "title": "Constant-Speed Crank",
+      "summary": "Planar kinematic crank driven at parameterized angular velocity phi = omega * t.",
+      "tags": ["driver", "kinematic", "parameter", "planar"]
+    },
+    "drivers/harmonic_oscillator_driver.msim": {
+      "title": "Harmonic Oscillator Driver",
+      "summary": "Linear carriage following a parameterized sinusoidal stroke x = A * sin(2*pi*freq*t).",
+      "tags": ["driver", "kinematic", "harmonic", "parameter"]
+    },
+    "drivers/smooth_step_positioning.msim": {
+      "title": "Smooth Step Positioning",
+      "summary": "Dynamic robotic arm lifted smoothly from 0 to 90 degrees under gravity, revealing driver effort torque.",
+      "tags": ["driver", "dynamic", "robotics", "effort"]
+    },
+    "drivers/spatial_gimbal_driver.msim": {
+      "title": "Spatial Gimbal Driver",
+      "summary": "3D gimbal rotor driven directly via Euler parameter e1 along a smooth oscillatory profile.",
+      "tags": ["driver", "spatial", "quaternion", "gimbal"]
+    },
+    "controls/pid_pendulum_control.msim": {
+      "title": "PID Pendulum Control",
+      "summary": "Closed-loop PID controller regulating a gravity-loaded pendulum to a 60-degree step setpoint.",
+      "tags": ["control", "pid", "actuator", "scope"]
+    },
+    "controls/pid_position_servo.msim": {
+      "title": "PID Position Servo",
+      "summary": "Linear carriage position servo with low-pass filtered feedback, PID control, and force saturation.",
+      "tags": ["control", "pid", "low-pass", "saturation"]
+    },
+    "controls/active_suspension_control.msim": {
+      "title": "Active Suspension Control",
+      "summary": "Quarter-car Z-up suspension enhanced with closed-loop skyhook damping via spring actuator force.",
+      "tags": ["control", "skyhook", "automotive", "spatial", "z-up"]
+    },
+    "controls/discrete_digital_controller.msim": {
+      "title": "Discrete Digital Controller",
+      "summary": "Sampled-data flywheel controller combining zero-order hold, unit delay, PID, and slew rate limiting.",
+      "tags": ["control", "digital", "zoh", "unit-delay", "rate-limiter"]
+    },
+    "controls/lua_script_controller.msim": {
+      "title": "Lua Script Controller",
+      "summary": "Sandboxed inline Lua signal block implementing nonlinear gravity-compensated PID pendulum control.",
+      "tags": ["control", "lua", "script", "nonlinear"]
+    },
+    "diagrams/signal_blocks_and_groups.msim": {
+      "title": "Signal Blocks & Diagram Groups",
+      "summary": "Parameterized pendulum showcasing field bindings, math/vector blocks, element picking, and diagram groups.",
+      "tags": ["diagram", "groups", "bindings", "vectors", "blocks"]
+    },
+    "diagrams/phase_portrait_and_plots.msim": {
+      "title": "Phase Portrait & Saved Plots",
+      "summary": "Damped pendulum preconfigured with time-series, derived kinetic energy, and X-Y phase portrait plots.",
+      "tags": ["plots", "phase-portrait", "derived-curve", "analysis"]
+    },
+    "diagrams/fft_spectrum_analysis.msim": {
+      "title": "FFT Spectrum Analysis",
+      "summary": "Two-DOF coupled oscillator exciting two normal modes, preconfigured with a Hann-windowed FFT spectrum.",
+      "tags": ["spectrum", "fft", "normal-modes", "plots"]
+    },
+    "diagrams/sensors_trails_and_states.msim": {
+      "title": "Sensors, Trails & Pose States",
+      "summary": "Four-bar linkage with attachment points, two point-of-interest motion trails, and three saved pose snapshots.",
+      "tags": ["sensors", "trails", "states", "attachment-points"]
+    },
+    "diagrams/signal_filtering_and_scripting.msim": {
+      "title": "Signal Filtering & Lua Analytics",
+      "summary": "Oscillating flywheel driving a full signal-processing pipeline with filters, switches, delays, and a Lua RMS block.",
+      "tags": ["signals", "filtering", "lua", "plots", "scope"]
+    }
+  }
+}

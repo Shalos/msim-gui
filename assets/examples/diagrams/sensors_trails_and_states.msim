@@ -1,0 +1,546 @@
+{
+  "format": "msim",
+  "format_version": 1,
+  "settings": {
+    "dimension": "planar",
+    "analysis": "kinematic",
+    "step_size": 0.01,
+    "end_time": 4.0,
+    "stabilization": true,
+    "alpha": 10.0,
+    "beta": 10.0,
+    "kinematic_tolerance": 1e-04,
+    "gravity": [0.0, 0.0, 0.0],
+    "units": "mks",
+    "length_unit": "m",
+    "time_unit": "s",
+    "force_unit": "N",
+    "angle_display": "degrees",
+    "parameters": {}
+  },
+  "entities": [
+    {
+      "id": "31713da3-358a-446c-99d0-2bdf7da853d4",
+      "components": {
+        "Name": {
+          "name": "ground"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Mesh": {
+          "asset": "meshes/four_bar_base.glb",
+          "submesh": -1,
+          "visible": true
+        },
+        "Material": {
+          "base_color": [0.24, 0.27, 0.31, 1.0],
+          "base_color_texture": "",
+          "metallic": 0.65,
+          "roughness": 0.48,
+          "metallic_roughness_texture": "",
+          "normal_texture": "",
+          "normal_scale": 1.0,
+          "occlusion_texture": "",
+          "occlusion_strength": 1.0,
+          "emissive": [0.0, 0.0, 0.0],
+          "emissive_strength": 1.0,
+          "emissive_texture": "",
+          "alpha_mode": "opaque",
+          "alpha_cutoff": 0.5,
+          "double_sided": false
+        },
+        "Body": {
+          "ground": true,
+          "mass": 1.0,
+          "inertia": [1.0, 1.0, 1.0],
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "force": [0.0, 0.0, 0.0],
+          "torque": [0.0, 0.0, 0.0],
+          "gravity": true,
+          "use_angle": false,
+          "angle": 0.0
+        }
+      }
+    },
+    {
+      "id": "2018d1a1-5adc-448a-a36d-a9ab7f0110af",
+      "components": {
+        "Name": {
+          "name": "crank"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.25, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Mesh": {
+          "asset": "meshes/crank_link_05m.glb",
+          "submesh": -1,
+          "visible": true
+        },
+        "Material": {
+          "base_color": [0.18, 0.44, 0.78, 1.0],
+          "base_color_texture": "",
+          "metallic": 0.78,
+          "roughness": 0.28,
+          "metallic_roughness_texture": "",
+          "normal_texture": "",
+          "normal_scale": 1.0,
+          "occlusion_texture": "",
+          "occlusion_strength": 1.0,
+          "emissive": [0.0, 0.0, 0.0],
+          "emissive_strength": 1.0,
+          "emissive_texture": "",
+          "alpha_mode": "opaque",
+          "alpha_cutoff": 0.5,
+          "double_sided": false
+        },
+        "Body": {
+          "ground": false,
+          "mass": 1.0,
+          "inertia": [1.0, 1.0, 0.02],
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "force": [0.0, 0.0, 0.0],
+          "torque": [0.0, 0.0, 0.0],
+          "gravity": false,
+          "use_angle": false,
+          "angle": 0.0
+        }
+      }
+    },
+    {
+      "id": "bda00731-1728-4f72-be03-6394f570f5e7",
+      "components": {
+        "Name": {
+          "name": "coupler"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.8035714285714286, 0.397296347522982, 0.0],
+          "rotation": [0.8964214570007952, 0.0, 0.0, 0.44320263021395917],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Mesh": {
+          "asset": "meshes/coupler_link_1m.glb",
+          "submesh": -1,
+          "visible": true
+        },
+        "Material": {
+          "base_color": [0.78, 0.81, 0.85, 1.0],
+          "base_color_texture": "",
+          "metallic": 0.88,
+          "roughness": 0.24,
+          "metallic_roughness_texture": "",
+          "normal_texture": "",
+          "normal_scale": 1.0,
+          "occlusion_texture": "",
+          "occlusion_strength": 1.0,
+          "emissive": [0.0, 0.0, 0.0],
+          "emissive_strength": 1.0,
+          "emissive_texture": "",
+          "alpha_mode": "opaque",
+          "alpha_cutoff": 0.5,
+          "double_sided": false
+        },
+        "Body": {
+          "ground": false,
+          "mass": 1.5,
+          "inertia": [1.0, 1.0, 0.12],
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "force": [0.0, 0.0, 0.0],
+          "torque": [0.0, 0.0, 0.0],
+          "gravity": false,
+          "use_angle": true,
+          "angle": 0.9183364294768195
+        }
+      }
+    },
+    {
+      "id": "acaf88a0-7dbb-4b4f-ad49-d3b1ef1b76db",
+      "components": {
+        "Name": {
+          "name": "coupler_mid_pt"
+        },
+        "Hierarchy": {
+          "parent": "bda00731-1728-4f72-be03-6394f570f5e7"
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "AttachmentPoint": {
+          "axis": [0.0, 0.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": "aa2ac86b-8293-4080-8c10-6b287da036a4",
+      "components": {
+        "Name": {
+          "name": "rocker"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [1.1535714285714285, 0.397296347522982, 0.0],
+          "rotation": [0.9983087871013294, 0.0, 0.0, 0.05813403130931625],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Mesh": {
+          "asset": "meshes/rocker_link_08m.glb",
+          "submesh": -1,
+          "visible": true
+        },
+        "Material": {
+          "base_color": [0.82, 0.62, 0.28, 1.0],
+          "base_color_texture": "",
+          "metallic": 0.85,
+          "roughness": 0.28,
+          "metallic_roughness_texture": "",
+          "normal_texture": "",
+          "normal_scale": 1.0,
+          "occlusion_texture": "",
+          "occlusion_strength": 1.0,
+          "emissive": [0.0, 0.0, 0.0],
+          "emissive_strength": 1.0,
+          "emissive_texture": "",
+          "alpha_mode": "opaque",
+          "alpha_cutoff": 0.5,
+          "double_sided": false
+        },
+        "Body": {
+          "ground": false,
+          "mass": 1.2,
+          "inertia": [1.0, 1.0, 0.06],
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "force": [0.0, 0.0, 0.0],
+          "torque": [0.0, 0.0, 0.0],
+          "gravity": false,
+          "use_angle": true,
+          "angle": 0.11633365167320084
+        }
+      }
+    },
+    {
+      "id": "8c96605e-b545-4164-93c4-9dd53b5f2576",
+      "components": {
+        "Name": {
+          "name": "rocker_tip_pt"
+        },
+        "Hierarchy": {
+          "parent": "aa2ac86b-8293-4080-8c10-6b287da036a4"
+        },
+        "Transform": {
+          "position": [0.0, 0.4, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "AttachmentPoint": {
+          "axis": [0.0, 0.0, 1.0]
+        }
+      }
+    },
+    {
+      "id": "81b6232c-3333-4c7a-8143-673dd6cae444",
+      "components": {
+        "Name": {
+          "name": "crank_pivot"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Joint": {
+          "type": "revolute",
+          "body_i": "31713da3-358a-446c-99d0-2bdf7da853d4",
+          "body_j": "2018d1a1-5adc-448a-a36d-a9ab7f0110af",
+          "pi": [0.0, 0.0, 0.0],
+          "qi": [0.0, 0.0, 0.0],
+          "pj": [-0.25, 0.0, 0.0],
+          "qj": [0.0, 0.0, 0.0],
+          "length": 0.0
+        }
+      }
+    },
+    {
+      "id": "8d4af419-4db4-4e30-9ba7-fc95e12fab3b",
+      "components": {
+        "Name": {
+          "name": "crank_pin"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Joint": {
+          "type": "revolute",
+          "body_i": "2018d1a1-5adc-448a-a36d-a9ab7f0110af",
+          "body_j": "bda00731-1728-4f72-be03-6394f570f5e7",
+          "pi": [0.25, 0.0, 0.0],
+          "qi": [0.0, 0.0, 0.0],
+          "pj": [-0.5, 0.0, 0.0],
+          "qj": [0.0, 0.0, 0.0],
+          "length": 0.0
+        }
+      }
+    },
+    {
+      "id": "4f6daaf9-4e03-477d-bc04-fe9e32a1b7ae",
+      "components": {
+        "Name": {
+          "name": "rocker_pin"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Joint": {
+          "type": "revolute",
+          "body_i": "bda00731-1728-4f72-be03-6394f570f5e7",
+          "body_j": "aa2ac86b-8293-4080-8c10-6b287da036a4",
+          "pi": [0.5, 0.0, 0.0],
+          "qi": [0.0, 0.0, 0.0],
+          "pj": [0.0, 0.4, 0.0],
+          "qj": [0.0, 0.0, 0.0],
+          "length": 0.0
+        }
+      }
+    },
+    {
+      "id": "b64a8f0a-d0c3-40d2-a9c5-3c4261e4bce7",
+      "components": {
+        "Name": {
+          "name": "rocker_pivot"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Joint": {
+          "type": "revolute",
+          "body_i": "31713da3-358a-446c-99d0-2bdf7da853d4",
+          "body_j": "aa2ac86b-8293-4080-8c10-6b287da036a4",
+          "pi": [1.2, 0.0, 0.0],
+          "qi": [0.0, 0.0, 0.0],
+          "pj": [0.0, -0.4, 0.0],
+          "qj": [0.0, 0.0, 0.0],
+          "length": 0.0
+        }
+      }
+    },
+    {
+      "id": "17fb0523-6ce1-427b-b59d-ae08bfa2b09d",
+      "components": {
+        "Name": {
+          "name": "crank_drive"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Driver": {
+          "body": "2018d1a1-5adc-448a-a36d-a9ab7f0110af",
+          "coordinate": "phi",
+          "expression": "pi*t"
+        }
+      }
+    },
+    {
+      "id": "6c2a8d0c-8c8a-41fb-9ba8-d4b60a7841ab",
+      "components": {
+        "Name": {
+          "name": "coupler_midpoint"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "PointOfInterest": {
+          "body": "bda00731-1728-4f72-be03-6394f570f5e7",
+          "point": "acaf88a0-7dbb-4b4f-ad49-d3b1ef1b76db",
+          "position": [0.0, 0.0, 0.0]
+        }
+      }
+    },
+    {
+      "id": "9ac71df8-f427-4d06-b5ce-8885bae544d3",
+      "components": {
+        "Name": {
+          "name": "rocker_tip"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "PointOfInterest": {
+          "body": "aa2ac86b-8293-4080-8c10-6b287da036a4",
+          "point": "8c96605e-b545-4164-93c4-9dd53b5f2576",
+          "position": [0.0, 0.4, 0.0]
+        }
+      }
+    }
+  ],
+  "states": {
+    "items": [
+      {
+        "id": "5cf1f36b-4062-4577-a07b-fe1847554474",
+        "name": "Initial",
+        "notes": "Crank at 0 deg (start configuration)",
+        "dimension": "planar",
+        "analysis": "kinematic",
+        "time": 0.0,
+        "has_velocities": true,
+        "bodies": [
+          {
+            "entity_id": "2018d1a1-5adc-448a-a36d-a9ab7f0110af",
+            "name": "crank",
+            "position": [0.25, 0.0, 0.0],
+            "rotation": [1.0, 0.0, 0.0, 0.0],
+            "angle": 0.0,
+            "linear_velocity": [-0.0, 0.7853981633974483, 0.0],
+            "angular_velocity": [0.0, 0.0, 3.141592653589793]
+          },
+          {
+            "entity_id": "bda00731-1728-4f72-be03-6394f570f5e7",
+            "name": "coupler",
+            "position": [0.8035714285714286, 0.397296347522982, 0.0],
+            "rotation": [0.8964214570007952, 0.0, 0.0, 0.44320263021395917],
+            "angle": 0.9183364294768195,
+            "linear_velocity": [0.8915309190544696, 0.8895836340522117, 0.0],
+            "angular_velocity": [0.0, 0.0, -2.2439947525641384]
+          },
+          {
+            "entity_id": "aa2ac86b-8293-4080-8c10-6b287da036a4",
+            "name": "rocker",
+            "position": [1.1535714285714285, 0.397296347522982, 0.0],
+            "rotation": [0.9983087871013294, 0.0, 0.0, 0.05813403130931625],
+            "angle": 0.11633365167320084,
+            "linear_velocity": [0.8915309190544697, 0.10418547065476358, 0.0],
+            "angular_velocity": [0.0, 0.0, -2.243994752564138]
+          }
+        ]
+      },
+      {
+        "id": "3e0bfe18-eb5c-4719-bf4c-01fed921d38b",
+        "name": "Quarter Turn",
+        "notes": "Crank at 90 deg (t = 0.5 s)",
+        "dimension": "planar",
+        "analysis": "kinematic",
+        "time": 0.5,
+        "has_velocities": true,
+        "bodies": [
+          {
+            "entity_id": "2018d1a1-5adc-448a-a36d-a9ab7f0110af",
+            "name": "crank",
+            "position": [1.5308084830133986e-17, 0.25, 0.0],
+            "rotation": [0.7071067811865476, 0.0, 0.0, 0.7071067811865476],
+            "angle": 1.5707963267948966,
+            "linear_velocity": [-0.7853981633974483, 4.8091767343044744e-17, 0.0],
+            "angular_velocity": [0.0, 0.0, 3.141592653589793]
+          },
+          {
+            "entity_id": "bda00731-1728-4f72-be03-6394f570f5e7",
+            "name": "coupler",
+            "position": [0.48219072183239325, 0.6322577323976469, 0.0],
+            "rotation": [0.9910553576022829, 0.0, 0.0, 0.13345140751528708],
+            "angle": 0.2677014565996613,
+            "linear_velocity": [-1.5095792462029227, -0.22318776939533258, 0.0],
+            "angular_velocity": [0.0, 0.0, -0.4628620155677862]
+          },
+          {
+            "entity_id": "aa2ac86b-8293-4080-8c10-6b287da036a4",
+            "name": "rocker",
+            "position": [1.0821907218323932, 0.38225773239764693, 0.0],
+            "rotation": [0.988848909336919, 0.0, 0.0, 0.14892224314448668],
+            "angle": 0.29895654509818775,
+            "linear_velocity": [-0.7241810828054744, -0.2231877693953326, 0.0],
+            "angular_velocity": [0.0, 0.0, 1.8944838035415041]
+          }
+        ]
+      },
+      {
+        "id": "b241ebb2-edfc-495a-9a16-b7d0fd11e956",
+        "name": "Half Turn",
+        "notes": "Crank at 180 deg (t = 1.0 s)",
+        "dimension": "planar",
+        "analysis": "kinematic",
+        "time": 1.0,
+        "has_velocities": true,
+        "bodies": [
+          {
+            "entity_id": "2018d1a1-5adc-448a-a36d-a9ab7f0110af",
+            "name": "crank",
+            "position": [-0.25, 3.061617007385828e-17, 0.0],
+            "rotation": [6.123233995736766e-17, 0.0, 0.0, 1.0],
+            "angle": 3.141592653589793,
+            "linear_velocity": [-9.618353468608949e-17, -0.7853981633974483, 0.0],
+            "angular_velocity": [0.0, 0.0, 3.141592653589793]
+          },
+          {
+            "entity_id": "bda00731-1728-4f72-be03-6394f570f5e7",
+            "name": "coupler",
+            "position": [-0.02205882352946618, 0.14687488497237025, 0.0],
+            "rotation": [0.9889090840258892, 0.0, 0.0, 0.14852213145210635],
+            "angle": 0.29814732235553765,
+            "linear_velocity": [-0.13571207636060134, -1.1291797124278695, 0.0],
+            "angular_velocity": [0.0, 0.0, 0.9239978392942294]
+          },
+          {
+            "entity_id": "aa2ac86b-8293-4080-8c10-6b287da036a4",
+            "name": "rocker",
+            "position": [0.8279411764705339, 0.14687488497237022, 0.0],
+            "rotation": [0.8267971977543483, 0.0, 0.0, 0.5625001278093694],
+            "angle": 1.1948131424580828,
+            "linear_velocity": [-0.13571207636060126, -0.3437815490304212, 0.0],
+            "angular_velocity": [0.0, 0.0, 0.9239978392962477]
+          }
+        ]
+      }
+    ]
+  }
+}

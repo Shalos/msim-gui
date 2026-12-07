@@ -1,0 +1,21 @@
+# Auto detect text files and perform LF normalization
+* text=auto
+
+# Keep shell scripts, docs, licenses, model/request/checksum/Lua files with LF on all platforms.
+*.sh text eol=lf
+*.md text eol=lf
+docs/licenses/*.txt text eol=lf
+*.msim text eol=lf
+*.jsonl text eol=lf
+*.sha256 text eol=lf
+*.lua text eol=lf
+
+# The test assets are compared byte for byte with what tools/make_test_assets.py generates, and tests edit the glTF
+# text by its line ends: no conversion on any platform.
+*.gltf text eol=lf
+tests/assets/*.bin binary
+tests/assets/*.glb binary
+tests/assets/*.png binary
+tests/render/golden/*.png binary
+# Environment maps are binary.
+assets/hdri/*.hdr binary

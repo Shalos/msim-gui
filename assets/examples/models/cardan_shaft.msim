@@ -1,0 +1,277 @@
+{
+  "format": "msim",
+  "format_version": 1,
+  "settings": {
+    "dimension": "spatial",
+    "analysis": "dynamic",
+    "step_size": 0.01,
+    "end_time": 4.0,
+    "stabilization": true,
+    "alpha": 1.0,
+    "beta": 1.0,
+    "kinematic_tolerance": 1e-04,
+    "gravity": [0.0, 0.0, 0.0],
+    "units": "mks",
+    "length_unit": "m",
+    "time_unit": "s",
+    "force_unit": "N",
+    "angle_display": "degrees",
+    "parameters": {}
+  },
+  "entities": [
+    {
+      "id": "f5fb0444-147a-44ee-a4f8-2747048970bf",
+      "components": {
+        "Name": {
+          "name": "ground"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Mesh": {
+          "asset": "meshes/cardan_shaft/ground.glb",
+          "submesh": -1,
+          "visible": true
+        },
+        "Material": {
+          "base_color": [0.24, 0.27, 0.31, 1.0],
+          "base_color_texture": "",
+          "metallic": 0.65,
+          "roughness": 0.48,
+          "metallic_roughness_texture": "",
+          "normal_texture": "",
+          "normal_scale": 1.0,
+          "occlusion_texture": "",
+          "occlusion_strength": 1.0,
+          "emissive": [0.0, 0.0, 0.0],
+          "emissive_strength": 1.0,
+          "emissive_texture": "",
+          "alpha_mode": "opaque",
+          "alpha_cutoff": 0.5,
+          "double_sided": false
+        },
+        "Body": {
+          "ground": true,
+          "mass": 1.0,
+          "inertia": [1.0, 1.0, 1.0],
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [0.0, 0.0, 0.0],
+          "force": [0.0, 0.0, 0.0],
+          "torque": [0.0, 0.0, 0.0],
+          "gravity": true,
+          "use_angle": false,
+          "angle": 0.0
+        }
+      }
+    },
+    {
+      "id": "ea2a90d5-c2cd-4a06-a13f-8f017fda4d03",
+      "components": {
+        "Name": {
+          "name": "shaft1"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [-0.5, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Mesh": {
+          "asset": "meshes/cardan_shaft/shaft1.glb",
+          "submesh": -1,
+          "visible": true
+        },
+        "Material": {
+          "base_color": [0.18, 0.44, 0.78, 1.0],
+          "base_color_texture": "",
+          "metallic": 0.78,
+          "roughness": 0.28,
+          "metallic_roughness_texture": "",
+          "normal_texture": "",
+          "normal_scale": 1.0,
+          "occlusion_texture": "",
+          "occlusion_strength": 1.0,
+          "emissive": [0.0, 0.0, 0.0],
+          "emissive_strength": 1.0,
+          "emissive_texture": "",
+          "alpha_mode": "opaque",
+          "alpha_cutoff": 0.5,
+          "double_sided": false
+        },
+        "Body": {
+          "ground": false,
+          "mass": 1.0,
+          "inertia": [0.01, 0.1, 0.1],
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [5.0, 0.0, 0.0],
+          "force": [0.0, 0.0, 0.0],
+          "torque": [0.0, 0.0, 0.0],
+          "gravity": false,
+          "use_angle": false,
+          "angle": 0.0
+        }
+      }
+    },
+    {
+      "id": "66e36634-8b08-48d0-a8da-86bbd649f7cf",
+      "components": {
+        "Name": {
+          "name": "shaft2"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.43301270189221935, 0.24999999999999997, 0.0],
+          "rotation": [0.9659258262890683, 0.0, 0.0, 0.25881904510252074],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Mesh": {
+          "asset": "meshes/cardan_shaft/shaft2.glb",
+          "submesh": -1,
+          "visible": true
+        },
+        "Material": {
+          "base_color": [0.78, 0.81, 0.85, 1.0],
+          "base_color_texture": "",
+          "metallic": 0.88,
+          "roughness": 0.24,
+          "metallic_roughness_texture": "",
+          "normal_texture": "",
+          "normal_scale": 1.0,
+          "occlusion_texture": "",
+          "occlusion_strength": 1.0,
+          "emissive": [0.0, 0.0, 0.0],
+          "emissive_strength": 1.0,
+          "emissive_texture": "",
+          "alpha_mode": "opaque",
+          "alpha_cutoff": 0.5,
+          "double_sided": false
+        },
+        "Body": {
+          "ground": false,
+          "mass": 1.0,
+          "inertia": [0.02, 0.1, 0.1],
+          "linear_velocity": [0.0, 0.0, 0.0],
+          "angular_velocity": [4.330127018922194, 0.0, 0.0],
+          "force": [0.0, 0.0, 0.0],
+          "torque": [0.0, 0.0, 0.0],
+          "gravity": false,
+          "use_angle": false,
+          "angle": 0.0
+        }
+      }
+    },
+    {
+      "id": "008bb64d-f93a-463b-ab61-eb29aeaca747",
+      "components": {
+        "Name": {
+          "name": "jnt1"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Joint": {
+          "type": "revolute",
+          "body_i": "f5fb0444-147a-44ee-a4f8-2747048970bf",
+          "body_j": "ea2a90d5-c2cd-4a06-a13f-8f017fda4d03",
+          "pi": [-1.0, 0.0, 0.0],
+          "qi": [-2.0, 0.0, 0.0],
+          "pj": [-0.5, 0.0, 0.0],
+          "qj": [-1.5, 0.0, 0.0],
+          "length": 0.0
+        }
+      }
+    },
+    {
+      "id": "0113f89b-e884-4542-815b-f78a065f86b9",
+      "components": {
+        "Name": {
+          "name": "jnt2"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Joint": {
+          "type": "universal",
+          "body_i": "ea2a90d5-c2cd-4a06-a13f-8f017fda4d03",
+          "body_j": "66e36634-8b08-48d0-a8da-86bbd649f7cf",
+          "pi": [0.5, 0.0, 0.0],
+          "qi": [0.5, 0.0, -1.0],
+          "pj": [-0.5, 0.0, 0.0],
+          "qj": [-0.5, -1.0, 0.0],
+          "length": 0.0
+        }
+      }
+    },
+    {
+      "id": "4483db79-8db4-4ee6-828b-1fa0bc01d92e",
+      "components": {
+        "Name": {
+          "name": "jnt3"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Joint": {
+          "type": "distance",
+          "body_i": "f5fb0444-147a-44ee-a4f8-2747048970bf",
+          "body_j": "66e36634-8b08-48d0-a8da-86bbd649f7cf",
+          "pi": [0.8660254037844387, 0.49999999999999994, -1.0],
+          "qi": [0.0, 0.0, 0.0],
+          "pj": [0.5, 0.0, 0.0],
+          "qj": [0.0, 0.0, 0.0],
+          "length": 1.0
+        }
+      }
+    },
+    {
+      "id": "4cccd9c5-0498-4e6b-96a4-abddac815823",
+      "components": {
+        "Name": {
+          "name": "jnt4"
+        },
+        "Hierarchy": {
+          "parent": null
+        },
+        "Transform": {
+          "position": [0.0, 0.0, 0.0],
+          "rotation": [1.0, 0.0, 0.0, 0.0],
+          "scale": [1.0, 1.0, 1.0]
+        },
+        "Joint": {
+          "type": "distance",
+          "body_i": "f5fb0444-147a-44ee-a4f8-2747048970bf",
+          "body_j": "66e36634-8b08-48d0-a8da-86bbd649f7cf",
+          "pi": [0.36602540378443876, 1.3660254037844386, 0.0],
+          "qi": [0.0, 0.0, 0.0],
+          "pj": [0.5, 0.0, 0.0],
+          "qj": [0.0, 0.0, 0.0],
+          "length": 1.0
+        }
+      }
+    }
+  ]
+}

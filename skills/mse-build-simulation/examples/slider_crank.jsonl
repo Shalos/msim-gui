@@ -1,0 +1,23 @@
+# A slider-crank, dynamic: a crank of 0.1 turns once a second, a rod of 0.3 pushes a slider along the X axis
+# against a spring. Lengths in m, masses in kg, forces in N, angles in rad.
+{"method": "template.new", "params": {"dimension": "planar", "analysis": "dynamic"}}
+{"method": "entity.rename", "params": {"entity": "Ground", "name": "ground"}}
+{"method": "settings.set", "params": {"field": "parameters", "value": {"omega": 6.283185307179586}}}
+{"method": "settings.set", "params": {"field": "step_size", "value": 0.005}}
+{"method": "settings.set", "params": {"field": "end_time", "value": 2.0}}
+{"method": "entity.create", "params": {"name": "crank", "components": {"Transform": {"position": [0.05, 0.0, 0.0]}, "Body": {"mass": 0.5, "inertia": [1.0, 1.0, 0.0005]}}}}
+{"method": "entity.create", "params": {"name": "rod", "components": {"Transform": {"position": [0.25, 0.0, 0.0]}, "Body": {"mass": 1.0, "inertia": [1.0, 1.0, 0.0075]}}}}
+{"method": "entity.create", "params": {"name": "slider", "components": {"Transform": {"position": [0.4, 0.0, 0.0]}, "Body": {"mass": 2.0, "inertia": [1.0, 1.0, 0.001]}}}}
+{"method": "entity.create", "params": {"name": "crank_pin", "components": {"Joint": {"type": "revolute", "body_i": "ground", "body_j": "crank", "pi": [0.0, 0.0, 0.0], "pj": [-0.05, 0.0, 0.0]}}}}
+{"method": "entity.create", "params": {"name": "rod_pin", "components": {"Joint": {"type": "revolute", "body_i": "crank", "body_j": "rod", "pi": [0.05, 0.0, 0.0], "pj": [-0.15, 0.0, 0.0]}}}}
+{"method": "entity.create", "params": {"name": "slider_pin", "components": {"Joint": {"type": "revolute", "body_i": "rod", "body_j": "slider", "pi": [0.15, 0.0, 0.0], "pj": [0.0, 0.0, 0.0]}}}}
+{"method": "entity.create", "params": {"name": "slide", "components": {"Joint": {"type": "prismatic", "body_i": "ground", "body_j": "slider", "pi": [0.0, 0.0, 0.0], "qi": [0.4, 0.0, 0.0], "pj": [0.0, 0.0, 0.0]}}}}
+{"method": "entity.create", "params": {"name": "crank_driver", "components": {"Driver": {"body": "crank", "coordinate": "phi", "expression": "omega*t"}}}}
+{"method": "entity.create", "params": {"name": "return_spring", "components": {"SpringDamper": {"body_i": "slider", "body_j": "ground", "pi": [0.0, 0.0, 0.0], "pj": [0.8, 0.0, 0.0], "free_length": 0.4, "stiffness": 500.0, "damping": 5.0}}}}
+{"method": "sim.validate", "params": {}}
+{"method": "sim.run", "params": {}}
+{"method": "agent.describe_results", "params": {"object": "slider", "format": "text"}}
+{"method": "analysis.signal", "params": {"name": "slider.position.x", "max_points": 9}}
+{"method": "analysis.fft", "params": {"signal": "slider.position.x", "from": 1.0, "to": 1.995, "window": "rectangular", "max_bins": 8, "peaks": 2}}
+{"method": "results.export_csv", "params": {"path": "slider_crank.csv", "signals": ["crank.position.phi", "slider.position.x", "slider.velocity.x"]}}
+{"method": "file.save", "params": {"path": "slider_crank.msim"}}

@@ -1,0 +1,17 @@
+# A ball falls onto a floor; a Lua script on the ball is called when the contact begins.
+# Spatial model, Y up. The script file bounce_counter.lua must lie next to the model file: the model is saved first.
+{"method": "template.new", "params": {"dimension": "spatial", "analysis": "dynamic"}}
+{"method": "entity.rename", "params": {"entity": "Ground", "name": "ground"}}
+{"method": "settings.set", "params": {"field": "step_size", "value": 0.002}}
+{"method": "settings.set", "params": {"field": "end_time", "value": 0.6}}
+{"method": "settings.set", "params": {"field": "parameters", "value": {"bounces": 0.0}}}
+{"method": "entity.create", "params": {"name": "floor", "components": {"Collider": {"shape": "plane"}}}}
+{"method": "entity.create", "params": {"name": "ball", "components": {"Transform": {"position": [0.0, 1.5, 0.0]}, "Body": {"mass": 2.0}, "Collider": {"shape": "sphere", "size": [0.25, 0.25, 0.25]}}}}
+{"method": "file.save", "params": {"path": "falling_ball.msim"}}
+{"method": "component.add", "params": {"entity": "ball", "component": "Script", "fields": {"asset": "bounce_counter.lua", "fields": {"parameter": "bounces"}}}}
+{"method": "sim.validate", "params": {}}
+{"method": "sim.run", "params": {}}
+{"method": "physics.events", "params": {"source": "recording", "entity": "ball", "phase": "begin"}}
+{"method": "events.poll", "params": {"kinds": ["log"], "max": 1000}}
+{"method": "agent.describe_results", "params": {"signals": ["ball.position.y", "ball.velocity.y"], "format": "text"}}
+{"method": "file.save", "params": {}}
