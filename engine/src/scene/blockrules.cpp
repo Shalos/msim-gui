@@ -123,6 +123,10 @@ namespace mse
         case BlockKind::EXPRESSION:
         case BlockKind::SCOPE:
         case BlockKind::COMBINE:
+        case BlockKind::FILE_OUTPUT:
+        case BlockKind::SOCKET_OUTPUT:
+        case BlockKind::MQTT_OUTPUT:
+        case BlockKind::ROS2_OUTPUT:
             return {1, MaxBlockInputs};
         case BlockKind::SCRIPT:
             return {0, MaxBlockInputs};
@@ -131,9 +135,35 @@ namespace mse
         }
     }
 
+    bool isExternalOutputBlock(BlockKind kind)
+    {
+        return kind == BlockKind::FILE_OUTPUT || kind == BlockKind::SOCKET_OUTPUT || kind == BlockKind::MQTT_OUTPUT || kind == BlockKind::ROS2_OUTPUT;
+    }
+
     bool hasBlockOutput(BlockKind kind)
     {
-        return kind != BlockKind::SCOPE && kind != BlockKind::ACTUATOR;
+        return kind != BlockKind::SCOPE && kind != BlockKind::ACTUATOR && !isExternalOutputBlock(kind);
+    }
+
+    std::string describeNoOutputBlock(BlockKind kind)
+    {
+        switch(kind)
+        {
+        case BlockKind::ACTUATOR:
+            return "an actuator";
+        case BlockKind::SCOPE:
+            return "a scope";
+        case BlockKind::FILE_OUTPUT:
+            return "a file output block";
+        case BlockKind::SOCKET_OUTPUT:
+            return "a TCP/UDP output block";
+        case BlockKind::MQTT_OUTPUT:
+            return "an MQTT output block";
+        case BlockKind::ROS2_OUTPUT:
+            return "a ROS 2 output block";
+        default:
+            return describeBlockKind(kind);
+        }
     }
 
     bool isDelayingBlock(BlockKind kind)
@@ -259,7 +289,7 @@ namespace mse
                 const BlockComponent* source = input != NullEntity ? scene.TryGet<BlockComponent>(input) : nullptr;
                 if(source != nullptr && !hasBlockOutput(source->Kind))
                 {
-                    issues.push_back({"inputs/" + std::to_string(i), "'" + scene.GetName(input) + (source->Kind == BlockKind::ACTUATOR ? "' is an actuator: it has no output to take" : "' is a scope: it has no output to take")});
+                    issues.push_back({"inputs/" + std::to_string(i), "'" + scene.GetName(input) + "' is " + describeNoOutputBlock(source->Kind) + ": it has no output to take"});
                 }
             }
         }
@@ -314,6 +344,66 @@ namespace mse
             else if(!block.ScriptCode.empty() && !block.ScriptAsset.empty())
             {
                 issues.push_back({"script_asset", "a script block cannot set both script_code and script_asset"});
+            }
+        }
+        if(isExternalOutputBlock(block.Kind))
+        {
+            if(!std::isfinite(block.OutputInterval) || block.OutputInterval < 0.0)
+            {
+                issues.push_back({"output_interval", "must be 0 or greater"});
+            }
+            if(block.Kind == BlockKind::FILE_OUTPUT && block.FilePath.empty())
+            {
+                issues.push_back({"file_path", "file_path is empty: no file will be written", true});
+            }
+            if(block.Kind == BlockKind::SOCKET_OUTPUT)
+            {
+                if(block.Host.empty())
+                {
+                    issues.push_back({"host", "host is empty: no packets will be sent", true});
+                }
+                if(block.Port < 0 || block.Port > 65535)
+                {
+                    issues.push_back({"port", "must be between 0 and 65535"});
+                }
+            }
+            if(block.Kind == BlockKind::MQTT_OUTPUT)
+            {
+                if(block.Host.empty())
+                {
+                    issues.push_back({"host", "host is empty: no messages will be published", true});
+                }
+                if(block.Port < 0 || block.Port > 65535)
+                {
+                    issues.push_back({"port", "must be between 0 and 65535"});
+                }
+                if(block.Topic.empty())
+                {
+                    issues.push_back({"topic", "topic is empty: no messages will be published", true});
+                }
+                else if(block.Topic.find('+') != std::string::npos || block.Topic.find('#') != std::string::npos)
+                {
+                    issues.push_back({"topic", "MQTT publish topic must not contain wildcards '+' or '#'"});
+                }
+                if(block.Qos < 0 || block.Qos > 1)
+                {
+                    issues.push_back({"qos", "must be 0 or 1"});
+                }
+            }
+            if(block.Kind == BlockKind::ROS2_OUTPUT)
+            {
+                if(block.Host.empty())
+                {
+                    issues.push_back({"host", "host is empty: no ROS 2 messages will be published", true});
+                }
+                if(block.Port < 0 || block.Port > 65535)
+                {
+                    issues.push_back({"port", "must be between 0 and 65535"});
+                }
+                if(block.Topic.empty())
+                {
+                    issues.push_back({"topic", "topic is empty: no ROS 2 messages will be published", true});
+                }
             }
         }
         if(block.Kind == BlockKind::PARAMETER)

@@ -475,6 +475,17 @@ namespace mse::editor
         Uuid mMenuNode;
         std::string mRightGroup;
         Uuid mRightNode;
+        // Cached ordered samples from BlockRun::ScopeRing per scope node (refreshed only when WriteCount changes).
+        struct ScopeRingCache
+        {
+            Uuid Entity;
+            const ScopeRing* Source = nullptr;
+            uint64_t WriteCount = ~0ull;
+            std::vector<double> Times;
+            std::vector<double> Flat;
+            std::vector<std::vector<double>> Channels;
+        };
+        std::vector<ScopeRingCache> mScopeRingCaches;
     };
 
     // The timeline of the playback: first, back, play/pause, forward, last, stop, the sample and the speed as
@@ -554,6 +565,12 @@ namespace mse::editor
         double mLow = 0.0;
         double mHigh = 1.0;
         bool mAny = false;
+        // Cached ordered samples from BlockRun::ScopeRing while live-plotting without full recording.
+        const ScopeRing* mRingSource = nullptr;
+        uint64_t mRingWriteCount = ~0ull;
+        std::vector<double> mRingTimes;
+        std::vector<double> mRingFlat;
+        std::vector<std::vector<double>> mRingChannels;
     };
 
     // The frequency analysis: the spectrum of a signal over a range of time (spectrum.set), amplitude and phase,
@@ -746,6 +763,85 @@ namespace mse::editor
         private:
         std::string mFilter;
         uint32_t mInsertCount = 0;
+    };
+
+    // Docked Export tab (PanelId::EXPORT, left dock alongside Model and Library): configures and runs
+    // export.runtime, export.library, and export.pack through CommandRegistry with narrow-column-safe layout.
+    class ExportPanel
+    {
+        public:
+        enum class TargetMode : uint8_t
+        {
+            RUNTIME = 0,
+            LIBRARY,
+            PACK
+        };
+
+        void Draw(UiContext& context, bool& open, ImGuiID leftDock, bool& browseRequested);
+        void SyncFromSession(const EditorSession& session, bool forceReset = false);
+        void SetOutputPath(const std::string& path);
+
+        private:
+        std::string DefaultPathForMode(const std::filesystem::path& docPath, const std::string& baseName, TargetMode mode) const;
+        void UpdateAutoPath(const std::filesystem::path& docPath);
+
+        TargetMode mTarget = TargetMode::RUNTIME;
+        std::filesystem::path mLastDocPath;
+        const Scene* mLastScene = nullptr;
+        bool mInitialized = false;
+        bool mPathEdited = false;
+        bool mTitleEdited = false;
+        bool mIdentifierEdited = false;
+
+        // Target & Output
+        std::string mName = "scene";
+        std::string mPath;
+        std::string mRuntimeBinary;
+        bool mOverwrite = false;
+
+        // Execution & Real-Time
+        std::string mSpeed = "1.0";
+        bool mStartPaused = false;
+        bool mLoop = false;
+        bool mInfinite = false;
+        bool mRecord = true;
+        bool mAllowExternalOutputs = false;
+
+        // Visualization & Controls
+        bool mVisualization = true;
+        std::string mTitle = "scene";
+        std::string mWidth = "1280";
+        std::string mHeight = "720";
+        bool mFullscreen = false;
+        bool mVSync = true;
+        std::string mQuality = "high";
+        std::string mMechanism = "auto";
+        bool mControls = true;
+        bool mHud = true;
+        bool mAllowCameraControl = true;
+
+        // C/C++ Library & CMake
+        std::string mIdentifier = "scene";
+        std::string mLinkage = "static";
+        std::string mCxxStandard = "20";
+        bool mEmbedPack = true;
+        bool mGenerateCmake = true;
+        bool mGenerateCppWrapper = true;
+        bool mGenerateExample = true;
+        bool mBundleSdk = true;
+
+        // Advanced
+        std::string mScriptInstructions = "10000000";
+        std::string mScriptMemoryMb = "64";
+        std::string mInclude;
+        bool mAllowMissing = false;
+        bool mManifest = true;
+        bool mNotices = true;
+
+        // Result & status
+        bool mAwaitingExport = false;
+        bool mResultFailed = false;
+        std::string mResultText;
     };
 
     class AssetPanel

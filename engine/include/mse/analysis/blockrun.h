@@ -1,12 +1,17 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <span>
 #include <string>
 #include <vector>
 
 #include "mse/analysis/blockplan.h"
+#include "mse/analysis/mqttclient.h"
+#include "mse/analysis/outputformat.h"
+#include "mse/analysis/ros2client.h"
+#include "mse/core/netsocket.h"
 #include "mse/sim/simhooks.h"
 #include "mse/sim/simrunner.h"
 
@@ -72,15 +77,37 @@ namespace mse
         virtual void End() = 0;
     };
 
+    // Pre-allocated zero-alloc rolling ring buffer for live BlockKind::SCOPE plotting even when SimRecording is OFF.
+    struct ScopeRing
+    {
+        static constexpr uint32_t Capacity = 2048;
+
+        Uuid BlockId;
+        uint32_t Width = 0;
+        uint32_t Head = 0;
+        uint32_t Count = 0;
+        uint64_t WriteCount = 0;
+        std::vector<double> Times;
+        std::vector<double> Values;  // flat Capacity * Width
+
+        void Reserve(Uuid blockId, uint32_t width);
+        void Clear();
+        void Push(double time, std::span<const double> values);
+        // Copies oldest-to-newest monotonically ordered timestamps and flat (Count * Width) values for UI plotting.
+        void CopyOrdered(std::vector<double>& outTimes, std::vector<double>& outValues) const;
+    };
+
     class BlockRun : public SimRunHooks
     {
         public:
-        explicit BlockRun(std::shared_ptr<BlockScriptEvaluator> scriptEvaluator = {});
+        explicit BlockRun(std::shared_ptr<BlockScriptEvaluator> scriptEvaluator = {}, BlockOutputOptions outputOptions = {});
+        ~BlockRun() override;
 
         bool OnPrepare(const Scene& scene, const SimModelInfo& info, std::vector<SimBlockInfo>& blocks, ModelReport& report) override;
         bool OnRunBegin(SimRunner& runner, std::string& error) override;
         bool OnStep(SimRunner& runner, std::string& error) override;
         bool OnFrame(SimRunner& runner, double seconds, std::string& error) override;
+        void OnRunFinish(SimRunner& runner) override;
         void OnRunEnd(SimRunner& runner) override;
 
         const BlockPlan& GetPlan() const;
@@ -88,6 +115,10 @@ namespace mse
         // scope or an actuator has none); the passes since the run began.
         std::span<const double> GetOutputs() const;
         uint64_t GetPassCount() const;
+        // Telemetry for all external signal output blocks in plan order (empty if none exist).
+        const std::vector<OutputStatus>& GetOutputStatuses() const;
+        // Live rolling ring buffer for a BlockKind::SCOPE entity, or nullptr if absent.
+        const ScopeRing* FindScopeRing(Uuid blockId) const;
 
         private:
         struct PidState
@@ -107,10 +138,39 @@ namespace mse
             std::vector<double> Values;
         };
 
+        struct OutputRuntimeState
+        {
+            uint32_t BlockIndex = 0;
+            std::vector<double> Values;
+            std::string TextBuf;
+            std::vector<uint8_t> PacketBuf;
+            std::vector<uint8_t> WireBuf;
+            std::FILE* File = nullptr;
+            NetSocket Socket;
+            MqttClient Mqtt;
+            Ros2Client Ros2;
+            std::string DecodedDelimiter;
+            std::string NormalizedTopic;
+            uint16_t EffectivePort = 9000;
+            uint16_t DryRunPacketId = 1;
+            double LastEmitTime = 0.0;
+            bool HasEmitted = false;
+            bool Warned = false;
+        };
+
         bool Pass(SimRunner& runner, bool start, std::string& error);
         bool Actuate(SimRunner& runner, std::string& error);
+        bool InitOutputs(std::string& error);
+        bool EmitOutputs(SimRunner& runner, bool start, std::string& error);
+        void CloseOutputs();
 
         BlockPlan mPlan;
+        BlockOutputOptions mOutputOptions;
+        std::vector<OutputRuntimeState> mOutputStates;
+        std::vector<OutputStatus> mOutputStatuses;
+        std::vector<ScopeRing> mScopeRings;
+        std::vector<uint32_t> mScopeBlockIndices;
+        std::vector<double> mScopeScratch;
         uint32_t mFirstValue = 0;  // the plan's first value among the frame's block values
         double mStepSize = 0.0;
         std::vector<double> mOutputs;  // per value of the plan (BlockPlan::ValueCount): the outputs of this pass
@@ -134,6 +194,6 @@ namespace mse
     };
 
     // Appends a BlockRun to the hooks of a run if the scene has blocks (hasBlocks); a scene without leaves the options
-    // as they are. startScriptedRun calls it after it put the scripts first.
-    void addBlockRun(const Scene& scene, SimStartOptions& options, std::shared_ptr<BlockScriptEvaluator> scriptEvaluator = {});
+    // as they are and returns nullptr. startScriptedRun calls it after it put the scripts first.
+    std::shared_ptr<BlockRun> addBlockRun(const Scene& scene, SimStartOptions& options, std::shared_ptr<BlockScriptEvaluator> scriptEvaluator = {}, BlockOutputOptions outputOptions = {});
 }

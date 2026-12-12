@@ -137,7 +137,7 @@ namespace mse::editor
         // the field shows while it is not being edited (a number rounded for reading): an edit starts from `current`,
         // the item's text is `current`, and `<name>/shown` records `display` where the two differ (its tooltip, the full text,
         // is `<name>/shown/tooltip`).
-        bool TextField(std::string_view name, const char* id, const std::string& current, std::string& committed, float width = 0.0f, bool enabled = true, std::string_view display = {});
+        bool TextField(std::string_view name, const char* id, const std::string& current, std::string& committed, float width = 0.0f, bool enabled = true, std::string_view display = {}, ImGuiInputTextFlags extraFlags = ImGuiInputTextFlags_None);
         // True in the frame in which enter was pressed in the field `name`, whether or not its text had changed.
         bool WasSubmitted(std::string_view name) const;
         // The text of the field being edited, or nullptr if `name` is not being edited.

@@ -6,10 +6,12 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include "mse/analysis/blockrun.h"
+#include "mse/analysis/outputformat.h"
 #include "mse/analysis/signals.h"
 #include "mse/analysis/spectrum.h"
 #include "mse/core/checksum.h"
 #include "mse/core/fileio.h"
+#include "mse/scene/blockrules.h"
 #include "mse/script/scriptcheck.h"
 #include "mse/script/scriptrun.h"
 #include "mse/sim/bindings.h"
@@ -106,6 +108,9 @@ namespace mse::editor
             result["step_size"] = active ? Json(runner.GetModel()->GetInfo().StepSize) : Json(nullptr);
             result["end_time"] = active ? Json(runner.GetModel()->GetInfo().EndTime) : Json(nullptr);
             result["speed"] = runner.GetSpeed();
+            result["infinite"] = active ? runner.IsInfinite() : session.GetSimInfinite();
+            result["recording"] = active ? runner.IsRecording() : session.GetSimRecord();
+            result["recording_full"] = active && runner.IsRecordingFull();
             result["failure"] = runner.GetError().empty() ? Json(nullptr) : Json(runner.GetError());
             result["samples"] = active && recording != nullptr ? recording->GetSampleCount() : 0;
             result["record_every"] = active && recording != nullptr ? recording->GetRecordEvery() : 0;
@@ -121,6 +126,29 @@ namespace mse::editor
             const std::shared_ptr<ScriptRun>& scripts = session.GetScriptRun();
             result["scripts"] = active && scripts != nullptr ? scripts->GetInstanceCount() : 0;
             result["script_failure"] = active && scripts != nullptr && scripts->GetError().Kind != ScriptErrorKind::NONE ? scriptErrorJson(scripts->GetError()) : Json(nullptr);
+            //external signal output blocks (file_output, ...): empty array when none exist or idle
+            Json outputs = Json::array();
+            const std::shared_ptr<BlockRun>& blocks = session.GetBlockRun();
+            if(active && blocks != nullptr)
+            {
+                for(const OutputStatus& out : blocks->GetOutputStatuses())
+                {
+                    Json item = Json::object();
+                    item["name"] = out.Name;
+                    item["kind"] = std::string(getBlockKindName(out.Kind));
+                    item["enabled"] = out.Enabled;
+                    item["connected"] = out.Connected;
+                    item["target"] = out.Target;
+                    item["format"] = out.FormatLabel.empty() ? std::string(getBlockOutputFormatName(out.Format)) : out.FormatLabel;
+                    item["channels"] = out.Channels;
+                    item["sent"] = out.Sent;
+                    item["bytes"] = out.Bytes;
+                    item["dropped"] = out.Dropped;
+                    item["last_error"] = out.LastError;
+                    outputs.push_back(std::move(item));
+                }
+            }
+            result["outputs"] = std::move(outputs);
         }
 
         void writeOutcome(const SimStepOutcome& outcome, Json& result)
@@ -167,6 +195,8 @@ namespace mse::editor
             ScriptRunOptions Script;
             // false: the run is started without its scripts
             bool Scripts = true;
+            // false: external output blocks do not touch disk/network/serial (still format into scratch buffers)
+            bool ExternalOutputs = true;
         };
 
         // The options of a run from the request ("memory_limit_mb", "record_every", "physics", "contact_event_limit",
@@ -175,9 +205,23 @@ namespace mse::editor
         bool readStartOptions(CommandContext& context, RunOptions& run)
         {
             SimStartOptions& options = run.Start;
+            options.Infinite = context.GetSession().GetSimInfinite();
+            options.Record = context.GetSession().GetSimRecord();
+            if(const Json* infinite = context.Find("infinite"))
+            {
+                jsonToBool(*infinite, options.Infinite);
+            }
+            if(const Json* record = context.Find("record"))
+            {
+                jsonToBool(*record, options.Record);
+            }
             if(const Json* scripts = context.Find("scripts"))
             {
                 jsonToBool(*scripts, run.Scripts);
+            }
+            if(const Json* externalOutputs = context.Find("external_outputs"))
+            {
+                jsonToBool(*externalOutputs, run.ExternalOutputs);
             }
             if(context.Find("script_instructions") != nullptr)
             {
@@ -254,23 +298,29 @@ namespace mse::editor
             ModelReport report;
             //the run that goes ends here, before the session forgets its scripts
             std::shared_ptr<ScriptRun> scripts;
+            std::shared_ptr<BlockRun> blocks;
+            BlockOutputOptions outputOptions;
+            outputOptions.EnableExternalOutputs = options.ExternalOutputs;
+            outputOptions.BaseDirectory = session.GetProjectDirectory();
+            outputOptions.SandboxDirectory = session.GetSandboxDirectory();
             bool started = false;
             if(options.Scripts)
             {
                 options.Script.ProjectDirectory = session.GetProjectDirectory();
+                options.Script.Outputs = outputOptions;
                 if(!session.GetSandboxDirectory().empty())
                 {
                     //the run's scripts are read from inside the sandbox only
                     options.Script.Files = std::make_shared<DirectoryFileSource>(options.Script.ProjectDirectory, true, session.GetSandboxDirectory());
                 }
                 options.Script.Keys = session.GetFrameHost() != nullptr ? session.GetFrameHost()->GetInput() : nullptr;
-                started = startScriptedRun(session.GetSimRunner(), session.GetScene(), options.Start, options.Script, report, &scripts);
+                started = startScriptedRun(session.GetSimRunner(), session.GetScene(), options.Start, options.Script, report, &scripts, &blocks);
             }
             else
             {
                 //without the scripts, but with the blocks: they belong to the model's run as its recorded channels
                 SimStartOptions start = options.Start;
-                addBlockRun(session.GetScene(), start);
+                blocks = addBlockRun(session.GetScene(), start, {}, outputOptions);
                 started = session.GetSimRunner().Start(session.GetScene(), start, report);
             }
             if(!started)
@@ -280,6 +330,7 @@ namespace mse::editor
             }
             session.GetUi().States.PreviewInViewport = false;
             session.SetScriptRun(scripts, scripts != nullptr && options.Script.Keys != nullptr);
+            session.SetBlockRun(blocks);
             if(const std::shared_ptr<SimRecording>& recording = session.GetSimRunner().GetRecording(); recording != nullptr)
             {
                 if(const Scene* runScene = session.GetSimRunner().GetScene(); runScene != nullptr && recording->GetJacobianModel() == nullptr)
@@ -552,12 +603,51 @@ namespace mse::editor
             return true;
         }
 
+        bool simSetOptions(CommandContext& context)
+        {
+            EditorSession& session = context.GetSession();
+            SimRunner& runner = session.GetSimRunner();
+            const bool active = runner.GetState() != SimState::IDLE;
+            if(const Json* infinite = context.Find("infinite"))
+            {
+                bool value = false;
+                if(!jsonToBool(*infinite, value))
+                {
+                    return context.FailParam("infinite", "must be a boolean");
+                }
+                session.SetSimInfinite(value);
+                if(active)
+                {
+                    runner.SetInfinite(value);
+                }
+            }
+            if(const Json* record = context.Find("record"))
+            {
+                bool value = true;
+                if(!jsonToBool(*record, value))
+                {
+                    return context.FailParam("record", "must be a boolean");
+                }
+                session.SetSimRecord(value);
+                if(active)
+                {
+                    runner.SetRecording(value);
+                }
+            }
+            const bool stillActive = runner.GetState() != SimState::IDLE;
+            context.Result()["infinite"] = stillActive ? runner.IsInfinite() : session.GetSimInfinite();
+            context.Result()["recording"] = stillActive ? runner.IsRecording() : session.GetSimRecord();
+            context.Result()["recording_full"] = stillActive && runner.IsRecordingFull();
+            return true;
+        }
+
         bool simStop(CommandContext& context)
         {
             SimRunner& runner = context.GetSession().GetSimRunner();
             context.Result()["stopped"] = runner.GetState() != SimState::IDLE;
             runner.Stop();
             context.GetSession().SetScriptRun(nullptr, false);
+            context.GetSession().SetBlockRun(nullptr);
             return true;
         }
 
@@ -726,10 +816,36 @@ namespace mse::editor
             }
             else if(context.Find("time") != nullptr)
             {
-                //the nearest sample: they are evenly spaced
+                // Nearest sample by binary search over GetTime(i) (supports both uniform and burst-recorded runs).
                 const double time = context.GetNumber("time");
-                const double position = (time - results->GetTime(0)) / results->GetSamplePeriod();
-                sample = static_cast<uint32_t>(std::clamp(std::round(position), 0.0, static_cast<double>(samples - 1)));
+                uint32_t lo = 0;
+                uint32_t hi = samples;
+                while(lo < hi)
+                {
+                    const uint32_t mid = lo + (hi - lo) / 2u;
+                    if(results->GetTime(mid) < time)
+                    {
+                        lo = mid + 1u;
+                    }
+                    else
+                    {
+                        hi = mid;
+                    }
+                }
+                if(lo == 0)
+                {
+                    sample = 0;
+                }
+                else if(lo >= samples)
+                {
+                    sample = samples - 1u;
+                }
+                else
+                {
+                    const double distPrev = std::fabs(time - results->GetTime(lo - 1u));
+                    const double distCurr = std::fabs(results->GetTime(lo) - time);
+                    sample = distPrev < distCurr ? (lo - 1u) : lo;
+                }
             }
             const SimModelInfo& info = results->GetInfo();
             const SimFrameLayout& layout = results->GetLayout();
@@ -1377,10 +1493,13 @@ namespace mse::editor
         const Json status = objectSchema({{"state", enumSchema({"idle", "paused", "running", "finished", "failed"}, "State of the run: idle (none), paused, running (advancing with the frames), finished (at the end time), failed.")},
                                           {"time", numberSchema("Simulated time.")},
                                           {"steps", integerSchema("Steps taken since the start.")},
-                                          {"total_steps", integerSchema("Steps of the whole run: end time / step size.")},
+                                          {"total_steps", integerSchema("Steps of the whole run: end time / step size, or 0 while infinite play is enabled.")},
                                           {"step_size", anySchema("Step size of the run, or null without a run.")},
                                           {"end_time", anySchema("End time of the run, or null without a run.")},
                                           {"speed", numberSchema("Real-time factor used by sim.advance.")},
+                                          {"infinite", booleanSchema("True if infinite play is enabled (runs continuously past end time).")},
+                                          {"recording", booleanSchema("True if simulation steps and contact events are currently being recorded.")},
+                                          {"recording_full", booleanSchema("True if recording auto-paused during an infinite run because the recording buffer or contact log reached its limit.")},
                                           {"failure", anySchema("Why the run failed, or null.")},
                                           {"samples", integerSchema("Steps recorded so far.")},
                                           {"record_every", integerSchema("Every n-th step is recorded (1: every step).")},
@@ -1392,8 +1511,23 @@ namespace mse::editor
                                           {"contact_events", integerSchema("Contact events recorded so far: the begin and the end of every contact (physics.events lists them).")},
                                           {"scripts", integerSchema("Script instances of the run: the entities whose Script component runs a file (0 without a run, and for a run without scripts).")},
                                           {"script_failure", anySchema("null, or the script error that stopped the run, in parts: kind (syntax, load, runtime, argument, budget, memory), script (the file), entity (identifier or null), entity_name, function (the callback, or chunk), "
-                                                                       "file and line (where it was raised; empty and 0 if unknown), message. failure has the same as one line.")}});
+                                                                       "file and line (where it was raised; empty and 0 if unknown), message. failure has the same as one line.")},
+                                          {"outputs", arraySchema(objectSchema({{"name", stringSchema("Name of the external output block.")},
+                                                                                {"kind", stringSchema("Kind of external output block (file_output, ...).")},
+                                                                                {"enabled", booleanSchema("True if external outputs are enabled for this run.")},
+                                                                                {"connected", booleanSchema("True while the output target is open/connected.")},
+                                                                                {"target", stringSchema("Configured output target (file path, endpoint, etc.).")},
+                                                                                {"format", stringSchema("Wire format (csv, tsv, json_object, json_array, binary_f64, binary_f32).")},
+                                                                                {"channels", integerSchema("Total combined scalar channels emitted per sample.")},
+                                                                                {"sent", integerSchema("Samples written to the target.")},
+                                                                                {"bytes", integerSchema("Total formatted/written bytes.")},
+                                                                                {"dropped", integerSchema("Samples dropped due to disabled outputs or I/O errors.")},
+                                                                                {"last_error", stringSchema("Last I/O error message, or empty.")}}),
+                                                                  "Live telemetry for all external signal output blocks in the run.")}});
         const Json scriptsParam = booleanSchema("False: the run is started without its Script components (default true).");
+        const Json externalOutputsParam = booleanSchema("False: external signal output blocks (file_output, ...) do not write to disk/network/serial while still updating formatted byte telemetry (default true).");
+        const Json infiniteParam = booleanSchema("True: run continuously past end time without stopping (inherits the session's infinite option when omitted, default false).");
+        const Json recordParam = booleanSchema("False: run without recording time-history samples or contact events for O(1) memory (inherits the session's record option when omitted, default true).");
         const Json scriptInstructionsParam = integerSchema("Most instructions of the Lua virtual machine one callback of a script may execute (default 10000000, from 1000 to 1099511627776); a callback that needs more stops the run as failed.");
         const Json scriptMemoryParam = numberSchema("Memory the run's Lua state may use, in MiB (default 64, from 1 to 1024); a script that needs more stops the run as failed.");
         const Json physicsParam = booleanSchema("False: the run has no collision world even if the scene has colliders: no contacts, no events, no contact forces (default true).");
@@ -1466,6 +1600,9 @@ namespace mse::editor
                                          {"scripts", scriptsParam, false},
                                          {"script_instructions", scriptInstructionsParam, false},
                                          {"script_memory_mb", scriptMemoryParam, false},
+                                         {"external_outputs", externalOutputsParam, false},
+                                         {"infinite", infiniteParam, false},
+                                         {"record", recordParam, false},
                                          {"state", stateParam, false}}),
                            withMembers(status, {{"warnings", arraySchema(stringSchema("Warning."), "The warnings of sim.validate.")}, {"degrees_of_freedom", integerSchema("Degrees of freedom of the model.")}}),
                            CommandEffect::SESSION,
@@ -1479,8 +1616,8 @@ namespace mse::editor
                            example(R"({"steps": 10})"),
                            simStep});
         registry.Register({"sim.run",
-                           "Runs to the end time, starting a run first if there is none. A run that exists is continued, or returned as it is when it has finished - also when the model was changed since it started: the result then has stale set and a warning. A request is bounded: it ends after max_steps steps or max_seconds of computing time, whichever comes first, with budget_reached set; sending it again continues the same run, "
-                           "and the results do not depend on where requests ended. physics, contact_event_limit, scripts, script_instructions and script_memory_mb are those of sim.start: they are used when this request starts the run and mean nothing for a run that exists.",
+                           "Runs to the end time, starting a run first if there is none. A run that exists is continued, or returned as it is when it has finished - also when the model was changed since it started: the result then has stale set and a warning. A request is bounded: it ends after max_steps steps or max_seconds of computing time, whichever comes first, with budget_reached set (including when infinite is true, so infinite runs stop cleanly at the request budget); sending it again continues the same run, "
+                           "and the results do not depend on where requests ended. physics, contact_event_limit, scripts, script_instructions, script_memory_mb, external_outputs, infinite and record are those of sim.start: they are used when this request starts the run and mean nothing for a run that exists.",
                            objectSchema({{"max_steps", integerSchema("Most steps this request takes (default 100000, at most 1000000)."), false},
                                          {"max_seconds", numberSchema("Most computing time of this request in seconds (default 10, at most 600)."), false},
                                          {"physics", physicsParam, false},
@@ -1488,6 +1625,9 @@ namespace mse::editor
                                          {"scripts", scriptsParam, false},
                                          {"script_instructions", scriptInstructionsParam, false},
                                          {"script_memory_mb", scriptMemoryParam, false},
+                                         {"external_outputs", externalOutputsParam, false},
+                                         {"infinite", infiniteParam, false},
+                                         {"record", recordParam, false},
                                          {"state", stateParam, false}}),
                            stepped,
                            CommandEffect::SESSION,
@@ -1509,6 +1649,16 @@ namespace mse::editor
                            CommandEffect::SESSION,
                            example(R"({"factor": 2.0})"),
                            simSetSpeed});
+        registry.Register({"sim.set_options",
+                           "Sets infinite play and/or sample recording options for the session and, when a run is active, toggles them live on the running simulation. Turning infinite off after passing end time finishes the run; toggling recording off stops storing samples without discarding previously recorded samples.",
+                           objectSchema({{"infinite", booleanSchema("True: run continuously past end time without stopping."), false},
+                                         {"record", booleanSchema("True: record time-history samples and contact events; false: run with O(1) memory."), false}}),
+                           objectSchema({{"infinite", booleanSchema("Whether infinite play is currently enabled.")},
+                                         {"recording", booleanSchema("Whether recording is currently enabled.")},
+                                         {"recording_full", booleanSchema("True if recording auto-paused in infinite mode because the buffer reached its limit.")}}),
+                           CommandEffect::SESSION,
+                           example(R"({"infinite": false, "record": true})"),
+                           simSetOptions});
         registry.Register({"sim.set_parameter",
                            "Changes a parameter of the settings in the run, from the current state on, as a script's sim.set_parameter does: every driver's expression uses the new value from the next step, and so does every field bound to the parameter (the Bindings component) whose binding is run - a body's force and torque, a spring-damper's free "
                            "length, stiffness, damping and actuator force. Fields whose binding is start (a mass, an initial velocity, a joint's length) keep the value the run started with. The document is not changed; sim.reset puts the run's values back. Refused, with nothing changed, if the run has no such parameter or the value would put a bound field "

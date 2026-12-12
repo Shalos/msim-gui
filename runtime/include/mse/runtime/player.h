@@ -1,9 +1,16 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
 
+#include "mse/analysis/blockrun.h"
+#include "mse/analysis/outputformat.h"
+#include "mse/analysis/signals.h"
 #include "mse/asset/assetregistry.h"
 #include "mse/core/input.h"
 #include "mse/core/pack.h"
@@ -38,6 +45,18 @@ namespace mse::runtime
         uint32_t Width = 1280;
         uint32_t Height = 720;
         bool Hud = true;
+        // Optional v1 extensions (omitted from .msimpak/info.json when equal to legacy defaults).
+        bool Visualization = true;
+        bool Controls = false;
+        bool Loop = false;
+        bool StartPaused = false;
+        double Speed = 1.0;
+        bool AllowExternalOutputs = false;
+        bool AllowCameraControl = true;
+        bool Fullscreen = false;
+        bool VSync = true;
+        bool Infinite = false;
+        bool Record = true;
         // "mechanism": how the program draws the model's mechanism (auto, off, shapes, wires, both; "on", written
         // before the shapes, is WIRES). A pack without the member (written before the member existed) is AUTO.
         MechanismMode Mechanism = MechanismMode::AUTO;
@@ -66,6 +85,21 @@ namespace mse::runtime
         bool Paused = false;
         // The real-time factor at start.
         double Speed = 1.0;
+        // Automatically restart the run when it reaches end_time during Advance().
+        bool Loop = false;
+        // Run continuously past end_time without stopping.
+        bool Infinite = false;
+        // Record simulation frames and contact events (false: O(1) memory).
+        bool Record = true;
+        // Opt-in flag allowing external signal output blocks (file_output, ...) to write outside the pack.
+        bool AllowExternalOutputs = false;
+        // Optional base directory for relative file_output paths (empty: current working directory).
+        std::filesystem::path OutputBaseDirectory;
+        // Optional sandbox fence directory for file_output paths (empty: unrestricted).
+        std::filesystem::path SandboxDirectory;
+        // Optional script RNG seed override (false: use PackInfo::Seed).
+        bool HasSeed = false;
+        uint64_t Seed = 1;
     };
 
     class RuntimePlayer
@@ -87,8 +121,27 @@ namespace mse::runtime
         bool Start(const Input* keys = nullptr);
         // A new run from the pack's scene with the input of the last Start; a run that stood paused begins paused.
         bool Restart();
+        // Ends the active run cleanly (flushing/closing external signal outputs).
+        void Stop();
         // PAUSED <-> RUNNING; nothing in any other state.
         void TogglePause();
+        void SetPaused(bool paused);
+        void Play();
+        void Pause();
+        void SetLoop(bool loop);
+        bool IsLoop() const;
+        void SetInfinite(bool infinite);
+        bool IsInfinite() const;
+        void SetRecording(bool record);
+        bool IsRecording() const;
+        bool IsRecordingFull() const;
+        // Non-destructive scrubbing over recorded samples (clones a display scene so the live run is untouched).
+        bool SeekSample(uint64_t sample);
+        bool IsScrubbing() const;
+        uint64_t GetScrubSample() const;
+        void ExitScrub();
+        double GetDisplayTime() const;
+        uint64_t GetDisplayStep() const;
         // The real-time factor of Advance (clamped to MinSimSpeed ... MaxSimSpeed); kept across Restart.
         void SetSpeed(double factor);
         double GetSpeed() const;
@@ -123,19 +176,44 @@ namespace mse::runtime
         // Runs begun since the player was made (Start and Restart).
         uint32_t GetRunCount() const;
 
+        // O(1) runtime signal, parameter, body-pose, external-force, and external-output introspection (used by HUD & C SDK).
+        uint32_t GetSignalCount() const;
+        std::string_view GetSignalName(uint32_t index) const;
+        bool FindSignal(std::string_view name, uint32_t& index) const;
+        bool GetSignalValue(uint32_t index, double& value) const;
+        bool GetSignalValue(std::string_view name, double& value) const;
+        bool GetParameter(std::string_view name, double& value) const;
+        bool SetParameter(std::string_view name, double value, std::string& error);
+        bool GetBodyPose(std::string_view name, Vec3& pos, Quat& rot, Vec3& linVel, Vec3& angVel) const;
+        bool SetBodyForce(std::string_view name, const Vec3& force);
+        bool SetBodyTorque(std::string_view name, const Vec3& torque);
+        void ClearBodyExternalForces();
+        const std::vector<OutputStatus>& GetOutputStatuses() const;
+
         private:
         RuntimePlayer();
         bool Begin(bool paused);
+        void RebuildIndices();
 
         std::shared_ptr<const PackReader> mPack;
         std::shared_ptr<const PackFileSource> mFiles;
         PackInfo mInfo;
         PlayerOptions mOptions;
         std::unique_ptr<Scene> mScene;
+        std::unique_ptr<Scene> mScrubScene;
+        bool mScrubbing = false;
+        uint64_t mScrubSample = 0;
+        bool mLoop = false;
+        bool mInfinite = false;
+        bool mRecord = true;
         // Declared before the runner: the run's hooks and collision world use them until the runner is gone.
         AssetRegistry mAssets;
         std::shared_ptr<ScriptRun> mScripts;
-        SimRunner mRunner;
+        std::shared_ptr<BlockRun> mBlockRun;
+        mutable SimRunner mRunner;
+        std::unique_ptr<SignalCatalogue> mCatalogue;
+        std::unordered_map<std::string, uint32_t> mSignalIndex;
+        std::unordered_map<std::string, uint32_t> mBodyIndex;
         const Input* mKeys = nullptr;
         // A start that was refused (the model cannot be simulated): there is no run to carry the failure.
         bool mRefused = false;

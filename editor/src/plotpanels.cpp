@@ -622,16 +622,77 @@ namespace mse::editor
         }
         const ImVec2 windowPosition = ImGui::GetWindowPos();
         context.ItemRect(prefix, windowPosition, ImVec2(windowPosition.x + ImGui::GetWindowSize().x, windowPosition.y + ImGui::GetWindowSize().y), true, true, scope.Name);
-        ResultsCache& cache = const_cast<EditorSession&>(context.GetSession()).GetResultsCache();
+        const EditorSession& session = context.GetSession();
+        const SimRunner& runner = session.GetSimRunner();
+        const SimState runState = runner.GetState();
+        const bool runActive = runState == SimState::RUNNING || runState == SimState::PAUSED;
+        const std::shared_ptr<SimRecording> recording = runner.GetRecording();
+        const bool recordingEmpty = recording == nullptr || recording->GetSampleCount() == 0;
+        const ScopeRing* ring = (runActive && (!runner.IsRecording() || recordingEmpty) && session.GetBlockRun() != nullptr) ? session.GetBlockRun()->FindScopeRing(scope.Entity) : nullptr;
+        const bool useRing = ring != nullptr && ring->Count > 0 && ring->Width > 0;
+
+        ResultsCache& cache = const_cast<EditorSession&>(session).GetResultsCache();
         std::vector<PlotSeries> series;
-        resolvePlot(cache, scope.Plot, series);
         double from = 0.0;
         double to = 0.0;
-        const bool window = getScopeWindow(cache, scope, from, to);
+        bool window = false;
+        if(useRing)
+        {
+            if(mRingSource != ring || mRingWriteCount != ring->WriteCount)
+            {
+                ring->CopyOrdered(mRingTimes, mRingFlat);
+                const uint32_t width = ring->Width;
+                const uint64_t samples = mRingTimes.size();
+                mRingChannels.resize(width);
+                for(uint32_t ch = 0; ch < width; ++ch)
+                {
+                    mRingChannels[ch].resize(samples);
+                    for(uint64_t s = 0; s < samples; ++s)
+                    {
+                        mRingChannels[ch][s] = mRingFlat[s * width + ch];
+                    }
+                }
+                mRingSource = ring;
+                mRingWriteCount = ring->WriteCount;
+            }
+            if(!mRingTimes.empty())
+            {
+                to = mRingTimes.back();
+                from = scope.Span > 0.0 ? std::max(mRingTimes.front(), to - scope.Span) : mRingTimes.front();
+                window = true;
+            }
+            series.resize(scope.Plot.Curves.size());
+            for(uint32_t k = 0; k < scope.Plot.Curves.size(); ++k)
+            {
+                series[k].Label = scope.Plot.Curves[k].Label.empty() ? scope.Plot.Curves[k].Signal : scope.Plot.Curves[k].Label;
+                series[k].Color = scope.Plot.Curves[k].Color;
+                if(k < mRingChannels.size() && !mRingTimes.empty())
+                {
+                    series[k].X = &mRingTimes;
+                    series[k].Y = &mRingChannels[k];
+                }
+                else
+                {
+                    series[k].Error = "no live channel";
+                }
+            }
+        }
+        else
+        {
+            resolvePlot(cache, scope.Plot, series);
+            window = getScopeWindow(cache, scope, from, to);
+        }
         char range[160];
         if(window)
         {
-            std::snprintf(range, sizeof(range), "t %.6g to %.6g%s", from, to, scope.Span > 0.0 ? " (the last span)" : " (the whole run)");
+            if(useRing)
+            {
+                std::snprintf(range, sizeof(range), "t %.6g to %.6g%s", from, to, scope.Span > 0.0 ? " (live, last span)" : " (live)");
+            }
+            else
+            {
+                std::snprintf(range, sizeof(range), "t %.6g to %.6g%s", from, to, scope.Span > 0.0 ? " (the last span)" : " (the whole run)");
+            }
         }
         else
         {
@@ -660,6 +721,12 @@ namespace mse::editor
                 key = (key ^ value) * 1099511628211ull;
             };
             mix(window ? 1 : 0);
+            mix(useRing ? 1 : 0);
+            if(useRing)
+            {
+                mix(reinterpret_cast<uintptr_t>(ring));
+                mix(ring->WriteCount);
+            }
             mix(std::bit_cast<uint64_t>(from));
             mix(std::bit_cast<uint64_t>(to));
             for(const PlotSeries& entry : series)

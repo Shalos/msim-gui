@@ -142,7 +142,27 @@ namespace mse
         // Create hidden first so DWM dark title bar attributes apply before the first paint (no white title bar flash).
         glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
 #endif
-        GLFWwindow* handle = glfwCreateWindow(static_cast<int>(desc.Width), static_cast<int>(desc.Height), desc.Title.c_str(), nullptr, nullptr);
+        GLFWmonitor* monitor = nullptr;
+        int createWidth = static_cast<int>(desc.Width);
+        int createHeight = static_cast<int>(desc.Height);
+        if(desc.Fullscreen)
+        {
+            monitor = glfwGetPrimaryMonitor();
+            if(monitor != nullptr)
+            {
+                const GLFWvidmode* mode = glfwGetVideoMode(monitor);
+                if(mode != nullptr)
+                {
+                    glfwWindowHint(GLFW_RED_BITS, mode->redBits);
+                    glfwWindowHint(GLFW_GREEN_BITS, mode->greenBits);
+                    glfwWindowHint(GLFW_BLUE_BITS, mode->blueBits);
+                    glfwWindowHint(GLFW_REFRESH_RATE, mode->refreshRate);
+                    createWidth = mode->width;
+                    createHeight = mode->height;
+                }
+            }
+        }
+        GLFWwindow* handle = glfwCreateWindow(createWidth, createHeight, desc.Title.c_str(), monitor, nullptr);
         if(handle == nullptr)
         {
             logError("window", "cannot create a {}x{} window", desc.Width, desc.Height);

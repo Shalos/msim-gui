@@ -31,6 +31,7 @@ namespace mse::editor
             {"jacobian", "Matrices", "Matrices###jacobian", true},
             {"states", "States", "States###states", true},
             {"library", "Library", "Library###library", true},
+            {"export", "Export", "Export###export", true},
         }};
         // The panels that were removed, and where their controls are (ui.set_panel and ui.focus answer with it).
         struct RemovedPanel

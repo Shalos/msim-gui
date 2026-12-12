@@ -1183,7 +1183,8 @@ namespace mse::editor
                 context.Item(item + "/hint", hint, false);
                 break;
             }
-            if(context.TextField(item, "##value", shown, committed, width, enabled))
+            const bool isPassword = std::strcmp(target.Component->Name, "Block") == 0 && std::strcmp(field.Name, "password") == 0;
+            if(context.TextField(item, "##value", shown, committed, width, enabled, {}, isPassword ? ImGuiInputTextFlags_Password : ImGuiInputTextFlags_None))
             {
                 SetField(context, target, field, committed, {});
             }

@@ -29,6 +29,7 @@
 #include "mse/core/filesource.h"
 #include "mse/core/version.h"
 #include "mse/editor/editorapp.h"
+#include "mse/scene/blockrules.h"
 #include "mse/scene/reflection.h"
 #include "mse/scene/scenefile.h"
 #include "mse/script/scripthost.h"
@@ -702,6 +703,11 @@ namespace mse::editor
                 error = "the scripts' memory must be between 1 and 1024 MiB";
                 return false;
             }
+            if(!(options.Speed >= 0.01 && options.Speed <= 100.0))
+            {
+                error = "the playback speed must be between 0.01 and 100";
+                return false;
+            }
             if(options.MaxPackBytes == 0 || options.MaxPackBytes > MaxPackBytes)
             {
                 error = "the largest pack size must be between 1 byte and " + std::to_string(MaxPackBytes) + " bytes";
@@ -728,6 +734,51 @@ namespace mse::editor
             info["script_memory_mb"] = options.ScriptMemoryMb;
             info["program_version"] = getVersion();
             info["msim_core_version"] = getMsimCoreVersion();
+            // Optional v1 extensions: omitted when equal to legacy defaults so existing pack hashes stay bit-for-bit identical.
+            if(!options.Visualization)
+            {
+                info["visualization"] = false;
+            }
+            if(options.Controls)
+            {
+                info["controls"] = true;
+            }
+            if(options.Loop)
+            {
+                info["loop"] = true;
+            }
+            if(options.StartPaused)
+            {
+                info["start_paused"] = true;
+            }
+            if(options.Speed != 1.0)
+            {
+                info["speed"] = options.Speed;
+            }
+            if(options.AllowExternalOutputs)
+            {
+                info["allow_external_outputs"] = true;
+            }
+            if(!options.AllowCameraControl)
+            {
+                info["allow_camera_control"] = false;
+            }
+            if(options.Fullscreen)
+            {
+                info["fullscreen"] = true;
+            }
+            if(!options.VSync)
+            {
+                info["vsync"] = false;
+            }
+            if(options.Infinite)
+            {
+                info["infinite"] = true;
+            }
+            if(!options.Record)
+            {
+                info["record"] = false;
+            }
             return info;
         }
 
@@ -1028,9 +1079,24 @@ namespace mse::editor
         }
         // The exported program draws the scene's meshes, and its mechanism where the options ask for it: a scene
         // with neither shows only the status window.
-        if(!isExportDrawn(*scene, options.Mechanism))
+        if(options.Visualization && !isExportDrawn(*scene, options.Mechanism))
         {
             report.Warnings.push_back(std::string(NoMeshWarning));
+        }
+        for(const auto [entity, block] : scene->GetRegistry().view<const BlockComponent>().each())
+        {
+            if(isExternalOutputBlock(block.Kind))
+            {
+                if(options.AllowExternalOutputs)
+                {
+                    report.Warnings.push_back("the scene contains external signal output blocks and this export enables external outputs by default (pass --no-external-outputs to disable)");
+                }
+                else
+                {
+                    report.Warnings.push_back("the scene contains external signal output blocks; exported programs disable external outputs by default unless started with --allow-external-outputs");
+                }
+                break;
+            }
         }
         // the decoded assets are not needed any more; the files' bytes are
         assets.Clear();

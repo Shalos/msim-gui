@@ -11,6 +11,52 @@ namespace mse
 {
     namespace
     {
+        uint32_t ros2FixedChannelCount(Ros2MessageType type)
+        {
+            switch(type)
+            {
+            case Ros2MessageType::FLOAT64:
+                return 1u;
+            case Ros2MessageType::VECTOR3:
+                return 3u;
+            case Ros2MessageType::TWIST:
+            case Ros2MessageType::WRENCH:
+                return 6u;
+            case Ros2MessageType::POSE:
+                return 7u;
+            case Ros2MessageType::IMU:
+                return 10u;
+            case Ros2MessageType::FLOAT64_MULTI_ARRAY:
+            case Ros2MessageType::JOINT_STATE:
+                return 0u;
+            }
+            return 0u;
+        }
+
+        const char* ros2MessageLabel(Ros2MessageType type)
+        {
+            switch(type)
+            {
+            case Ros2MessageType::FLOAT64:
+                return "std_msgs/msg/Float64";
+            case Ros2MessageType::VECTOR3:
+                return "geometry_msgs/msg/Vector3";
+            case Ros2MessageType::TWIST:
+                return "geometry_msgs/msg/Twist";
+            case Ros2MessageType::WRENCH:
+                return "geometry_msgs/msg/Wrench";
+            case Ros2MessageType::POSE:
+                return "geometry_msgs/msg/Pose";
+            case Ros2MessageType::IMU:
+                return "sensor_msgs/msg/Imu";
+            case Ros2MessageType::FLOAT64_MULTI_ARRAY:
+                return "std_msgs/msg/Float64MultiArray";
+            case Ros2MessageType::JOINT_STATE:
+                return "sensor_msgs/msg/JointState";
+            }
+            return "ROS 2 message";
+        }
+
         bool isFiniteVector(const Vec3& value)
         {
             return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
@@ -170,6 +216,26 @@ namespace mse
                     for(WidthIssue& issue : issues)
                     {
                         Add(IssueSeverity::ERROR, mScene.GetId(issue.Block), "Block", std::move(issue.Issue.Field), std::move(issue.Issue.Message));
+                    }
+                    // Warn when a fixed-width ROS 2 message schema receives a different number of wired channels.
+                    for(uint32_t b = 0; b < widths.Blocks.size(); ++b)
+                    {
+                        const Entity entity = widths.Blocks[b];
+                        const BlockComponent* block = mScene.TryGet<BlockComponent>(entity);
+                        if(block == nullptr || block->Kind != BlockKind::ROS2_OUTPUT)
+                        {
+                            continue;
+                        }
+                        const uint32_t expected = ros2FixedChannelCount(block->Ros2MsgType);
+                        const uint32_t actual = static_cast<uint32_t>(widths.Labels[b].size());
+                        if(expected > 0u && actual > 0u && actual != expected)
+                        {
+                            Add(IssueSeverity::WARNING,
+                                mScene.GetId(entity),
+                                "Block",
+                                "inputs",
+                                std::string(ros2MessageLabel(block->Ros2MsgType)) + " expects " + std::to_string(expected) + (expected == 1u ? " channel, got " : " channels, got ") + std::to_string(actual) + " (missing channels will be zero-padded; extra channels ignored)");
+                        }
                     }
                 }
                 return std::move(mIssues);

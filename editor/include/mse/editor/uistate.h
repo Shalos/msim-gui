@@ -40,9 +40,10 @@ namespace mse::editor
         GRAPHICS,
         JACOBIAN,
         STATES,
-        LIBRARY
+        LIBRARY,
+        EXPORT
     };
-    inline constexpr uint32_t PanelCount = 18;
+    inline constexpr uint32_t PanelCount = 19;
     // The plot panels: PLOT_1 and the MaxPlots - 1 values of PanelId after it.
     inline constexpr uint32_t MaxPlots = 4;
     // Most scope blocks that get a plot window (in scene order); the others are listed by scope.list without one.

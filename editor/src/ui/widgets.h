@@ -134,6 +134,9 @@ namespace mse::editor::ui
     // An on/off toggle: with an icon an icon button that stays pressed while on (`label` its tooltip), without one a
     // switch with its label after it. Returns true when changed; `value` is then the new value.
     bool toggle(UiContext& context, std::string_view name, std::string_view label, bool& value, Icon icon = Icon::NONE, bool enabled = true, std::string_view shortcut = {}, ButtonSize size = ButtonSize::PANEL);
+    // An icon toggle button with explicit active/inactive fill & icon colours (e.g. red Record button / amber full state).
+    bool coloredIconToggle(UiContext& context, std::string_view name, Icon icon, std::string_view tooltip, bool& value, ImU32 activeBg, ImU32 activeFg, ImU32 inactiveBg = 0, ImU32 inactiveFg = 0, bool enabled = true, std::string_view shortcut = {},
+                           ButtonSize size = ButtonSize::TOOLBAR);
     // A toggle drawn as a chip with its label (the console's levels).
     bool toggleChip(UiContext& context, std::string_view name, std::string_view label, bool& value, bool enabled = true);
     // One of a few choices side by side. Records "<name>" (its text the selected segment's label, or its item name's

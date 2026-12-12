@@ -5,11 +5,18 @@
 #include <cmath>
 #include <vector>
 
+#include <glm/gtc/quaternion.hpp>
+#include <glm/mat3x3.hpp>
+#include <glm/mat4x4.hpp>
+
+#include "mse/core/expression.h"
 #include "mse/core/json.h"
 #include "mse/core/log.h"
+#include "mse/scene/components.h"
 #include "mse/scene/reflection.h"
 #include "mse/scene/scenefile.h"
 #include "mse/script/scripthost.h"
+#include "mse/sim/bindings.h"
 
 namespace mse::runtime
 {
@@ -69,6 +76,76 @@ namespace mse::runtime
                 return false;
             }
             return true;
+        }
+
+        bool readOptionalBool(const PackReader& pack, const Json& json, const char* name, bool& value, std::string& error)
+        {
+            const Json* member = jsonFind(json, name);
+            if(member == nullptr)
+            {
+                return true;
+            }
+            if(!jsonToBool(*member, value))
+            {
+                error = infoError(pack, std::string("the member '") + name + "' must be true or false, not " + std::string(getJsonTypeName(*member)));
+                return false;
+            }
+            return true;
+        }
+
+        void poseScrubScene(Scene& target, const Scene& reference, const SimRecording& recording, uint32_t sample)
+        {
+            const SimModelInfo& info = recording.GetInfo();
+            const SimFrameLayout& layout = recording.GetLayout();
+            const std::span<const double> frame = recording.GetFrame(sample);
+            if(frame.empty())
+            {
+                return;
+            }
+            const bool planar = info.Dimension == ModelDimension::PLANAR;
+            for(uint32_t body = 1; body < info.Bodies.size(); ++body)
+            {
+                const Entity entity = target.FindEntity(info.Bodies[body].Id);
+                if(entity == NullEntity)
+                {
+                    continue;
+                }
+                const double* q = frame.data() + layout.Position + static_cast<uint64_t>(body) * layout.Positions;
+                Vec3 position(q[0], q[1], 0.0);
+                Quat rotation(1.0, 0.0, 0.0, 0.0);
+                if(planar)
+                {
+                    const Entity original = reference.FindEntity(info.Bodies[body].Id);
+                    position.z = original != NullEntity ? reference.GetWorldMatrix(original)[3].z : 0.0;
+                    const double half = 0.5 * q[2];
+                    rotation = Quat(std::cos(half), 0.0, 0.0, std::sin(half));
+                }
+                else
+                {
+                    position.z = q[2];
+                    rotation = glm::normalize(Quat(q[3], q[4], q[5], q[6]));
+                }
+                TransformComponent& transform = target.Add<TransformComponent>(entity);
+                const Entity parent = target.GetParent(entity);
+                if(parent == NullEntity)
+                {
+                    transform.Position = position;
+                    transform.Rotation = rotation;
+                    continue;
+                }
+                const Mat4 parentWorld = target.GetWorldMatrix(parent);
+                transform.Position = Vec3(glm::inverse(parentWorld) * Vec4(position, 1.0));
+                glm::dmat3 axes(parentWorld);
+                for(int32_t column = 0; column < 3; ++column)
+                {
+                    const double length = glm::length(axes[column]);
+                    if(length > 0.0)
+                    {
+                        axes[column] /= length;
+                    }
+                }
+                transform.Rotation = glm::normalize(glm::inverse(glm::quat_cast(axes)) * rotation);
+            }
         }
 
         // The file a reference names: without the "#texture<N>" of a glTF file's texture.
@@ -249,6 +326,32 @@ namespace mse::runtime
             error = infoError(pack, "the member 'script_memory_mb' must be between " + formatDouble(static_cast<double>(MinScriptMemoryBytes) / megabyte) + " and " + formatDouble(static_cast<double>(MaxScriptMemoryBytes) / megabyte));
             return false;
         }
+        if(!readOptionalBool(pack, *json, "visualization", info.Visualization, error)
+           || !readOptionalBool(pack, *json, "controls", info.Controls, error)
+           || !readOptionalBool(pack, *json, "loop", info.Loop, error)
+           || !readOptionalBool(pack, *json, "start_paused", info.StartPaused, error)
+           || !readOptionalBool(pack, *json, "allow_external_outputs", info.AllowExternalOutputs, error)
+           || !readOptionalBool(pack, *json, "allow_camera_control", info.AllowCameraControl, error)
+           || !readOptionalBool(pack, *json, "fullscreen", info.Fullscreen, error)
+           || !readOptionalBool(pack, *json, "vsync", info.VSync, error)
+           || !readOptionalBool(pack, *json, "infinite", info.Infinite, error)
+           || !readOptionalBool(pack, *json, "record", info.Record, error))
+        {
+            return false;
+        }
+        if(const Json* speed = jsonFind(*json, "speed"))
+        {
+            if(!jsonToDouble(*speed, info.Speed))
+            {
+                error = infoError(pack, "the member 'speed' must be a number, not " + std::string(getJsonTypeName(*speed)));
+                return false;
+            }
+            if(!(info.Speed >= 0.01 && info.Speed <= 100.0))
+            {
+                error = infoError(pack, "the member 'speed' must be between 0.01 and 100");
+                return false;
+            }
+        }
         info.Width = static_cast<uint32_t>(width);
         info.Height = static_cast<uint32_t>(height);
         info.Seed = static_cast<uint64_t>(seed);
@@ -300,6 +403,9 @@ namespace mse::runtime
         }
         player->mScene = std::move(loaded.Loaded);
         player->mOptions = options;
+        player->mLoop = options.Loop;
+        player->mInfinite = options.Infinite;
+        player->mRecord = options.Record;
         player->mAssets.SetFileSource(player->mFiles);
         player->mRunner.SetSpeed(options.Speed);
         warnMissingAssets(*player->mScene, *player->mFiles);
@@ -311,27 +417,38 @@ namespace mse::runtime
     {
         SimStartOptions start;
         start.Assets = &mAssets;
+        start.Infinite = mInfinite;
+        start.Record = mRecord;
         ScriptRunOptions scripts;
         scripts.Files = mFiles;
         scripts.Context = ScriptContext::RUNTIME;
-        scripts.Seed = mInfo.Seed;
+        scripts.Seed = mOptions.HasSeed ? mOptions.Seed : mInfo.Seed;
         scripts.Limits.CallInstructions = mInfo.ScriptInstructions;
         scripts.Limits.MemoryBytes = static_cast<uint64_t>(mInfo.ScriptMemoryMb * 1024.0 * 1024.0);
         scripts.Keys = mKeys;
+        scripts.Outputs.EnableExternalOutputs = mOptions.AllowExternalOutputs;
+        scripts.Outputs.BaseDirectory = mOptions.OutputBaseDirectory;
+        scripts.Outputs.SandboxDirectory = mOptions.SandboxDirectory;
         ModelReport report;
         mFailure.clear();
+        ExitScrub();
         const double speed = mRunner.GetSpeed();
         // a start that is refused leaves the run there was: it ends first, so that the state is the new run's
         mRunner.Stop();
         mScripts.reset();
+        mBlockRun.reset();
+        mCatalogue.reset();
+        mSignalIndex.clear();
+        mBodyIndex.clear();
         ++mRunCount;
-        mRefused = !startScriptedRun(mRunner, *mScene, start, scripts, report, &mScripts);
+        mRefused = !startScriptedRun(mRunner, *mScene, start, scripts, report, &mScripts, &mBlockRun);
         mRunner.SetSpeed(speed);
         if(mRefused)
         {
             mFailure = firstError(report);
             return false;
         }
+        RebuildIndices();
         for(const SceneIssue& issue : report.Issues)
         {
             // what the model's check warns about is the same for every run of the pack: said once
@@ -352,6 +469,31 @@ namespace mse::runtime
         return true;
     }
 
+    void RuntimePlayer::RebuildIndices()
+    {
+        mCatalogue.reset();
+        mSignalIndex.clear();
+        mBodyIndex.clear();
+        const std::shared_ptr<SimRecording> recording = mRunner.GetRecording();
+        if(recording == nullptr)
+        {
+            return;
+        }
+        mCatalogue = std::make_unique<SignalCatalogue>(recording);
+        const std::vector<SignalInfo>& signals = mCatalogue->GetSignals();
+        mSignalIndex.reserve(signals.size() * 2u + 1u);
+        for(uint32_t i = 0; i < signals.size(); ++i)
+        {
+            mSignalIndex.emplace(signals[i].Name, i);
+        }
+        const SimModelInfo& info = recording->GetInfo();
+        mBodyIndex.reserve(info.Bodies.size() * 2u + 1u);
+        for(uint32_t i = 0; i < info.Bodies.size(); ++i)
+        {
+            mBodyIndex.emplace(info.Bodies[i].Name, i);
+        }
+    }
+
     bool RuntimePlayer::Start(const Input* keys)
     {
         mKeys = keys;
@@ -363,6 +505,17 @@ namespace mse::runtime
         return Begin(mRunner.GetState() == SimState::PAUSED);
     }
 
+    void RuntimePlayer::Stop()
+    {
+        ExitScrub();
+        mRunner.Stop();
+        mScripts.reset();
+        mBlockRun.reset();
+        mCatalogue.reset();
+        mSignalIndex.clear();
+        mBodyIndex.clear();
+    }
+
     void RuntimePlayer::TogglePause()
     {
         if(mRunner.GetState() == SimState::RUNNING)
@@ -371,8 +524,150 @@ namespace mse::runtime
         }
         else if(mRunner.GetState() == SimState::PAUSED)
         {
+            ExitScrub();
             mRunner.Play();
         }
+    }
+
+    void RuntimePlayer::SetPaused(bool paused)
+    {
+        if(paused)
+        {
+            Pause();
+        }
+        else
+        {
+            Play();
+        }
+    }
+
+    void RuntimePlayer::Play()
+    {
+        if(mRunner.GetState() == SimState::FINISHED)
+        {
+            Begin(false);
+            return;
+        }
+        if(mRunner.GetState() == SimState::PAUSED)
+        {
+            ExitScrub();
+            mRunner.Play();
+        }
+    }
+
+    void RuntimePlayer::Pause()
+    {
+        if(mRunner.GetState() == SimState::RUNNING)
+        {
+            mRunner.Pause();
+        }
+    }
+
+    void RuntimePlayer::SetLoop(bool loop)
+    {
+        mLoop = loop;
+    }
+
+    bool RuntimePlayer::IsLoop() const
+    {
+        return mLoop;
+    }
+
+    void RuntimePlayer::SetInfinite(bool infinite)
+    {
+        mInfinite = infinite;
+        if(mRunner.GetModel() != nullptr)
+        {
+            mRunner.SetInfinite(infinite);
+        }
+    }
+
+    bool RuntimePlayer::IsInfinite() const
+    {
+        return mRunner.GetModel() != nullptr ? mRunner.IsInfinite() : mInfinite;
+    }
+
+    void RuntimePlayer::SetRecording(bool record)
+    {
+        mRecord = record;
+        if(mRunner.GetModel() != nullptr)
+        {
+            mRunner.SetRecording(record);
+        }
+    }
+
+    bool RuntimePlayer::IsRecording() const
+    {
+        return mRunner.GetModel() != nullptr ? mRunner.IsRecording() : mRecord;
+    }
+
+    bool RuntimePlayer::IsRecordingFull() const
+    {
+        return mRunner.IsRecordingFull();
+    }
+
+    bool RuntimePlayer::SeekSample(uint64_t sample)
+    {
+        const std::shared_ptr<SimRecording> recording = mRunner.GetRecording();
+        if(recording == nullptr || recording->GetSampleCount() == 0)
+        {
+            return false;
+        }
+        const uint32_t clamped = static_cast<uint32_t>(std::min<uint64_t>(sample, static_cast<uint64_t>(recording->GetSampleCount() - 1u)));
+        if(mRunner.GetState() == SimState::RUNNING)
+        {
+            mRunner.Pause();
+        }
+        if(mScrubScene == nullptr)
+        {
+            mScrubScene = mScene->Clone();
+        }
+        poseScrubScene(*mScrubScene, *mScene, *recording, clamped);
+        mScrubSample = clamped;
+        mScrubbing = true;
+        return true;
+    }
+
+    bool RuntimePlayer::IsScrubbing() const
+    {
+        return mScrubbing;
+    }
+
+    uint64_t RuntimePlayer::GetScrubSample() const
+    {
+        return mScrubSample;
+    }
+
+    void RuntimePlayer::ExitScrub()
+    {
+        mScrubbing = false;
+        mScrubSample = 0;
+    }
+
+    double RuntimePlayer::GetDisplayTime() const
+    {
+        if(mScrubbing)
+        {
+            const std::shared_ptr<SimRecording> recording = mRunner.GetRecording();
+            if(recording != nullptr && mScrubSample < recording->GetSampleCount())
+            {
+                return recording->GetTime(static_cast<uint32_t>(mScrubSample));
+            }
+        }
+        return GetTime();
+    }
+
+    uint64_t RuntimePlayer::GetDisplayStep() const
+    {
+        if(mScrubbing)
+        {
+            const std::shared_ptr<SimRecording> recording = mRunner.GetRecording();
+            if(recording != nullptr && mScrubSample < recording->GetSampleCount())
+            {
+                return mScrubSample * static_cast<uint64_t>(recording->GetRecordEvery());
+            }
+        }
+        return GetStepCount();
     }
 
     void RuntimePlayer::SetSpeed(double factor)
@@ -387,16 +682,29 @@ namespace mse::runtime
 
     SimStepOutcome RuntimePlayer::Advance(double seconds)
     {
+        if(!mScrubbing && mLoop && mRunner.GetState() == SimState::FINISHED)
+        {
+            Begin(false);
+        }
+        if(mScrubbing && mRunner.GetState() == SimState::RUNNING)
+        {
+            ExitScrub();
+        }
         const SimStepOutcome outcome = mRunner.Advance(seconds);
         if(mRunner.GetState() == SimState::FAILED && mFailure.empty())
         {
             mFailure = mRunner.GetError();
+        }
+        else if(mLoop && mRunner.GetState() == SimState::FINISHED)
+        {
+            Begin(false);
         }
         return outcome;
     }
 
     SimStepOutcome RuntimePlayer::Step(uint64_t steps)
     {
+        ExitScrub();
         SimStepOutcome outcome;
         const SimState state = mRunner.GetState();
         if(state != SimState::PAUSED && state != SimState::RUNNING)
@@ -453,6 +761,10 @@ namespace mse::runtime
 
     const Scene& RuntimePlayer::GetScene()
     {
+        if(mScrubbing && mScrubScene != nullptr)
+        {
+            return *mScrubScene;
+        }
         const Scene* running = mRunner.GetScene();
         return running != nullptr ? *running : *mScene;
     }
@@ -515,5 +827,247 @@ namespace mse::runtime
     uint32_t RuntimePlayer::GetRunCount() const
     {
         return mRunCount;
+    }
+
+    uint32_t RuntimePlayer::GetSignalCount() const
+    {
+        return mCatalogue != nullptr ? static_cast<uint32_t>(mCatalogue->GetSignals().size()) : 0u;
+    }
+
+    std::string_view RuntimePlayer::GetSignalName(uint32_t index) const
+    {
+        if(mCatalogue == nullptr || index >= mCatalogue->GetSignals().size())
+        {
+            return {};
+        }
+        return mCatalogue->GetSignals()[index].Name;
+    }
+
+    bool RuntimePlayer::FindSignal(std::string_view name, uint32_t& index) const
+    {
+        const auto it = mSignalIndex.find(std::string(name));
+        if(it == mSignalIndex.end())
+        {
+            return false;
+        }
+        index = it->second;
+        return true;
+    }
+
+    bool RuntimePlayer::GetSignalValue(uint32_t index, double& value) const
+    {
+        if(mCatalogue == nullptr || index >= mCatalogue->GetSignals().size())
+        {
+            return false;
+        }
+        const std::shared_ptr<SimRecording> recording = mRunner.GetRecording();
+        if(recording == nullptr)
+        {
+            return false;
+        }
+        const uint32_t sampleCount = recording->GetSampleCount();
+        std::span<const double> frame;
+        uint32_t sample = 0;
+        if(mScrubbing && mScrubSample < sampleCount)
+        {
+            sample = static_cast<uint32_t>(mScrubSample);
+            frame = recording->GetFrame(sample);
+        }
+        else if(mRunner.GetModel() != nullptr)
+        {
+            bool valid = false;
+            frame = mRunner.GetCurrentFrame(valid);
+            sample = sampleCount > 0u ? (sampleCount - 1u) : 0u;
+        }
+        else if(sampleCount > 0u)
+        {
+            sample = sampleCount - 1u;
+            frame = recording->GetFrame(sample);
+        }
+        if(frame.empty())
+        {
+            return false;
+        }
+        const SignalInfo& sig = mCatalogue->GetSignals()[index];
+        const SimModelInfo& info = recording->GetInfo();
+        const SimFrameLayout& layout = recording->GetLayout();
+        switch(sig.Source)
+        {
+        case SignalSource::FRAME:
+            if(sig.Index >= frame.size())
+            {
+                return false;
+            }
+            value = frame[sig.Index];
+            return true;
+        case SignalSource::NEGATED_FRAME:
+            if(sig.Index >= frame.size())
+            {
+                return false;
+            }
+            value = -1.0 * frame[sig.Index];
+            return true;
+        case SignalSource::POINT:
+        {
+            if(sig.Index >= info.Points.size() || sig.Component >= 9u)
+            {
+                return false;
+            }
+            const SimPointInfo& point = info.Points[sig.Index];
+            const bool planar = info.Dimension == ModelDimension::PLANAR;
+            double out[9] = {};
+            evaluatePointAt(planar,
+                            frame.data() + layout.Position + static_cast<uint64_t>(point.Body) * layout.Positions,
+                            frame.data() + layout.Velocity + static_cast<uint64_t>(point.Body) * layout.Velocities,
+                            frame.data() + layout.Acceleration + static_cast<uint64_t>(point.Body) * layout.Velocities,
+                            point.Position,
+                            out);
+            value = out[sig.Component];
+            return true;
+        }
+        case SignalSource::SPRING:
+        {
+            if(sig.Index >= info.SpringDampers.size())
+            {
+                return false;
+            }
+            const SimSpringDamperInfo& spring = info.SpringDampers[sig.Index];
+            value = sig.Component == 0u ? getSpringEnergy(spring, frame[layout.SpringLength + sig.Index]) : getSpringPower(spring, frame[layout.SpringRate + sig.Index]);
+            return true;
+        }
+        case SignalSource::FORCE_MAGNITUDE:
+        {
+            if(sig.Index >= info.Forces.size())
+            {
+                return false;
+            }
+            const SimForceInfo& f = info.Forces[sig.Index];
+            const uint32_t base = layout.Forces + sig.Index * 6u;
+            const bool pureTorque = f.Type == ForceType::APPLIED_TORQUE || f.Type == ForceType::TORSIONAL_SPRING_DAMPER;
+            const double fx = frame[base + 0u];
+            const double fy = frame[base + 1u];
+            const double fz = frame[base + 2u];
+            const double tx = frame[base + 3u];
+            const double ty = frame[base + 4u];
+            const double tz = frame[base + 5u];
+            const double fMag = std::sqrt(fx * fx + fy * fy + fz * fz);
+            const double tMag = std::sqrt(tx * tx + ty * ty + tz * tz);
+            value = pureTorque ? tMag : (fMag > 0.0 || tMag == 0.0 ? fMag : tMag);
+            return true;
+        }
+        case SignalSource::DRIVER_TARGET:
+        case SignalSource::ENERGY:
+        {
+            if(sampleCount == 0u)
+            {
+                return false;
+            }
+            const std::vector<double> series = mCatalogue->GetValues(sig);
+            if(sample >= series.size())
+            {
+                return false;
+            }
+            value = series[sample];
+            return true;
+        }
+        }
+        return false;
+    }
+
+    bool RuntimePlayer::GetSignalValue(std::string_view name, double& value) const
+    {
+        uint32_t index = 0;
+        return FindSignal(name, index) && GetSignalValue(index, value);
+    }
+
+    bool RuntimePlayer::GetParameter(std::string_view name, double& value) const
+    {
+        const SimModel* model = mRunner.GetModel();
+        return model != nullptr && model->GetParameter(name, value);
+    }
+
+    bool RuntimePlayer::SetParameter(std::string_view name, double value, std::string& error)
+    {
+        SimModel* model = mRunner.GetMutableModel();
+        if(model == nullptr)
+        {
+            error = "the simulation is not running";
+            return false;
+        }
+        ParameterChange change;
+        if(!setRunParameter(*model, name, value, change, error))
+        {
+            return false;
+        }
+        mRunner.InvalidateFrame();
+        return true;
+    }
+
+    bool RuntimePlayer::GetBodyPose(std::string_view name, Vec3& pos, Quat& rot, Vec3& linVel, Vec3& angVel) const
+    {
+        const SimModel* model = mRunner.GetModel();
+        if(model == nullptr)
+        {
+            return false;
+        }
+        const auto it = mBodyIndex.find(std::string(name));
+        if(it == mBodyIndex.end())
+        {
+            return false;
+        }
+        const uint32_t body = it->second;
+        pos = model->GetBodyPosition(body);
+        rot = model->GetBodyRotation(body);
+        linVel = model->GetBodyLinearVelocity(body);
+        angVel = model->GetBodyAngularVelocity(body);
+        return true;
+    }
+
+    bool RuntimePlayer::SetBodyForce(std::string_view name, const Vec3& force)
+    {
+        SimModel* model = mRunner.GetMutableModel();
+        if(model == nullptr)
+        {
+            return false;
+        }
+        const auto it = mBodyIndex.find(std::string(name));
+        if(it == mBodyIndex.end() || !model->SetExternalForce(it->second, force))
+        {
+            return false;
+        }
+        mRunner.InvalidateFrame();
+        return true;
+    }
+
+    bool RuntimePlayer::SetBodyTorque(std::string_view name, const Vec3& torque)
+    {
+        SimModel* model = mRunner.GetMutableModel();
+        if(model == nullptr)
+        {
+            return false;
+        }
+        const auto it = mBodyIndex.find(std::string(name));
+        if(it == mBodyIndex.end() || !model->SetExternalTorque(it->second, torque))
+        {
+            return false;
+        }
+        mRunner.InvalidateFrame();
+        return true;
+    }
+
+    void RuntimePlayer::ClearBodyExternalForces()
+    {
+        SimModel* model = mRunner.GetMutableModel();
+        if(model != nullptr)
+        {
+            model->ClearExternalForces();
+            mRunner.InvalidateFrame();
+        }
+    }
+
+    const std::vector<OutputStatus>& RuntimePlayer::GetOutputStatuses() const
+    {
+        static const std::vector<OutputStatus> Empty;
+        return mBlockRun != nullptr ? mBlockRun->GetOutputStatuses() : Empty;
     }
 }

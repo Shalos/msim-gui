@@ -90,8 +90,7 @@ namespace mse::editor
         void HandleShortcuts();
         void HandleDocumentRequest();
         void OpenPathDialog(FileDialogPurpose purpose, bool examplesTab = false);
-        void OpenExportDialog();
-        void DrawExportDialog(const ImVec2& center);
+        void OpenExportTab();
         void SaveDocument();
 
         Application& App;
@@ -115,6 +114,7 @@ namespace mse::editor
         JacobianPlotPanel JacobianPlot;
         StatesPanel States;
         LibraryPanel Library;
+        ExportPanel Export;
         uint64_t FrameNumber = 0;
 
         // The cross-platform file dialog (Browse + Examples tabs).
@@ -127,25 +127,6 @@ namespace mse::editor
         bool GuardAfterSave = false;
         bool OpenAbout = false;
         bool OpenShortcuts = false;
-        // The export dialog: what its fields hold (the sizes as the text that was typed), whether the files it
-        // would write exist - looked up when the path or the kind of export changes and after an export, not per
-        // frame -, and what the last export answered.
-        bool OpenExport = false;
-        std::string ExportPath;
-        std::string ExportTitle;
-        std::string ExportWidth;
-        std::string ExportHeight;
-        bool ExportHud = true;
-        bool ExportMechanism = true;
-        // the graphics quality's preset the program draws with ("low" ... "ultra")
-        std::string ExportQuality = "high";
-        bool ExportPackOnly = false;
-        bool ExportOverwrite = false;
-        bool ExportExists = false;
-        std::string ExportCheckedPath;
-        bool ExportCheckedPackOnly = false;
-        std::string ExportResult;
-        bool ExportFailed = false;
         // Frames until the default tabs are selected after a layout was built.
         uint32_t SelectDefaultTabs = 0;
         std::string PaletteFilter;
@@ -202,6 +183,7 @@ namespace mse::editor
         };
         dock(PanelId::HIERARCHY, left);
         dock(PanelId::LIBRARY, left);
+        dock(PanelId::EXPORT, left);
         dock(PanelId::INSPECTOR, right);
         // The diagram and the Jacobian visualizer are tabs next to the viewport: they need the room, and show the same model.
         dock(PanelId::VIEWPORT, center);
@@ -246,245 +228,12 @@ namespace mse::editor
         }
     }
 
-    void EditorLayer::Impl::OpenExportDialog()
+    void EditorLayer::Impl::OpenExportTab()
     {
-        OpenExport = true;
-        // beside the model, under its name; the working directory and "scene" for a document without a file
-        std::filesystem::path path = Session.GetPath();
-        path.replace_extension();
-        ExportPath = path.empty() ? std::string("scene") : path.string();
-        ExportTitle = std::filesystem::path(ExportPath).filename().string();
-        const ExportOptions defaults;
-        ExportWidth = std::to_string(defaults.Width);
-        ExportHeight = std::to_string(defaults.Height);
-        ExportHud = defaults.Hud;
-        ExportMechanism = defaults.Mechanism != MechanismMode::OFF;
-        ExportQuality = std::string(getQualityPresetName(defaults.Quality));
-        ExportPackOnly = false;
-        ExportOverwrite = false;
-        ExportCheckedPath.clear();
-        ExportExists = false;
-        ExportResult.clear();
-        ExportFailed = false;
-        // what an export answered after the dialog was closed is not this dialog's
-        CommandOutcome stale;
-        Context.TakeOutcome(stale);
-    }
-
-    void EditorLayer::Impl::DrawExportDialog(const ImVec2& center)
-    {
-        if(OpenExport)
-        {
-            ImGui::OpenPopup("Export");
-            OpenExport = false;
-        }
-        ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-        // a fixed width, and the height of what is shown: rows come and go (the overwrite box, the result)
-        ImGui::SetNextWindowSize(ImVec2(560.0f, 0.0f), ImGuiCond_Always);
-        if(!ImGui::BeginPopupModal("Export", nullptr, ImGuiWindowFlags_NoResize))
-        {
-            return;
-        }
-        const ImVec2 position = ImGui::GetWindowPos();
-        Context.ItemRect("export/window", position, ImVec2(position.x + ImGui::GetWindowSize().x, position.y + ImGui::GetWindowSize().y), true, true);
-        ImGui::TextUnformatted("Export the scene");
-        ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextDisabled("%s", ExportPackOnly ? "A pack: one file with the scene and every file it needs, played by msim-runtime." : "A program: one file that plays the scene, with its manifest and the third-party notices beside it.");
-        ImGui::PopTextWrapPos();
-
-        // a field's text: what was committed, or what is being typed
-        const auto field = [this](const char* name, const char* id, std::string& text, float width)
-        {
-            std::string typed;
-            if(Context.TextField(name, id, text, typed, width))
-            {
-                text = typed;
-            }
-            if(const char* live = Context.GetLiveText(name))
-            {
-                text = live;
-            }
-        };
-        const float labelWidth = Context.TextWidth("Window height") + ImGui::GetStyle().ItemSpacing.x;
-        const auto label = [labelWidth](const char* text)
-        {
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(text);
-            ImGui::SameLine(labelWidth);
-        };
-        label("File");
-        if(ImGui::IsWindowAppearing())
-        {
-            ImGui::SetKeyboardFocusHere();
-        }
-        field("export/path", "##exportpath", ExportPath, -1.0f);
-        label("Window title");
-        field("export/title", "##exporttitle", ExportTitle, -1.0f);
-        label("Window width");
-        field("export/width", "##exportwidth", ExportWidth, 120.0f);
-        label("Window height");
-        field("export/height", "##exportheight", ExportHeight, 120.0f);
-        bool hud = ExportHud;
-        if(ui::toggle(Context, "export/hud", "Show the status window at the start", hud))
-        {
-            ExportHud = hud;
-        }
-        // checked: "auto" - the mechanism where a body has no mesh; unchecked: "off" (the command takes "on" too)
-        bool mechanism = ExportMechanism;
-        if(ui::toggle(Context, "export/mechanism", "Draw the mechanism", mechanism))
-        {
-            ExportMechanism = mechanism;
-        }
-        // the graphics quality: a button per preset, the chosen one marked (export.runtime's "quality")
-        label("Quality");
-        {
-            const ui::Segment presets[4] = {{"export/quality/low", "low", ui::Icon::NONE, {}}, {"export/quality/medium", "medium", ui::Icon::NONE, {}}, {"export/quality/high", "high", ui::Icon::NONE, {}}, {"export/quality/ultra", "ultra", ui::Icon::NONE, {}}};
-            uint32_t chosen = 4;
-            for(uint32_t i = 0; i < 4; ++i)
-            {
-                chosen = presets[i].Label == ExportQuality ? i : chosen;
-            }
-            if(ui::segmentedControl(Context, "export/quality", presets, chosen))
-            {
-                ExportQuality = std::string(presets[chosen].Label);
-            }
-        }
-        bool packOnly = ExportPackOnly;
-        if(ui::toggle(Context, "export/pack_only", "Pack only (.msimpak), without the program", packOnly))
-        {
-            ExportPackOnly = packOnly;
-        }
-
-        // the files the export would write: asked again when what names them changes
-        if(ExportCheckedPath != ExportPath || ExportCheckedPackOnly != ExportPackOnly)
-        {
-            ExportCheckedPath = ExportPath;
-            ExportCheckedPackOnly = ExportPackOnly;
-            std::error_code code;
-            ExportExists = !ExportPath.empty() && std::filesystem::exists(std::filesystem::symlink_status(ExportPath, code));
-            if(!ExportPackOnly && !ExportPath.empty())
-            {
-                ExportExists = ExportExists || std::filesystem::exists(std::filesystem::symlink_status(ExportPath + ".manifest.json", code)) || std::filesystem::exists(std::filesystem::symlink_status(ExportPath + ".NOTICES.txt", code));
-            }
-            if(!ExportExists)
-            {
-                ExportOverwrite = false;
-            }
-        }
-        if(ExportExists)
-        {
-            bool overwrite = ExportOverwrite;
-            if(ui::toggle(Context, "export/overwrite", "The file exists: replace it", overwrite))
-            {
-                ExportOverwrite = overwrite;
-            }
-        }
-
-        // what the last export answered arrives after the frame that asked for it
-        CommandOutcome outcome;
-        if(Context.TakeOutcome(outcome))
-        {
-            ExportFailed = outcome.Status != CommandStatus::OK;
-            if(ExportFailed)
-            {
-                ExportResult = outcome.Error;
-            }
-            else
-            {
-                const auto number = [&outcome](const char* key)
-                {
-                    int64_t value = 0;
-                    if(const Json* member = jsonFind(outcome.Result, key))
-                    {
-                        jsonToInt(*member, value);
-                    }
-                    return value;
-                };
-                const auto count = [&outcome](const char* key)
-                {
-                    const Json* list = jsonFind(outcome.Result, key);
-                    return list != nullptr && list->is_array() ? static_cast<uint64_t>(list->size()) : 0;
-                };
-                std::string written;
-                if(const Json* path = jsonFind(outcome.Result, "path"))
-                {
-                    jsonToString(*path, written);
-                }
-                const bool program = jsonFind(outcome.Result, "total_bytes") != nullptr;
-                ExportResult = "Wrote " + written + ": " + std::to_string(program ? number("total_bytes") : number("bytes")) + " bytes" + (program ? " (the pack: " + std::to_string(number("bytes")) + " bytes)" : std::string()) + ", "
-                               + std::to_string(count("entries")) + " entries";
-                if(count("left_out") > 0)
-                {
-                    ExportResult += "; left out: " + std::to_string(count("left_out"));
-                }
-                if(count("dynamic_requires") > 0)
-                {
-                    ExportResult += "; requires that could not be followed: " + std::to_string(count("dynamic_requires"));
-                }
-                // the first warning in full: the one about a scene that has nothing to draw must not be missed
-                if(const Json* warnings = jsonFind(outcome.Result, "warnings"); warnings != nullptr && warnings->is_array() && !warnings->empty())
-                {
-                    std::string first;
-                    jsonToString(warnings->front(), first);
-                    ExportResult += "; warnings: " + std::to_string(warnings->size()) + " (" + first + ")";
-                }
-            }
-            // the files exist now, or not: looked up again
-            ExportCheckedPath.clear();
-            ExportOverwrite = false;
-        }
-        if(!ExportResult.empty())
-        {
-            ImGui::PushStyleColor(ImGuiCol_Text, ExportFailed ? getThemeColors().StatusError : getThemeColors().TextPrimary);
-            ImGui::PushTextWrapPos(0.0f);
-            ImGui::TextUnformatted(ExportResult.c_str(), ExportResult.c_str() + ExportResult.size());
-            ImGui::PopTextWrapPos();
-            ImGui::PopStyleColor();
-            Context.Item("export/result", ExportResult);
-        }
-
-        ImGui::Separator();
-        if(ui::button(Context, "export/export", "Export", ui::Icon::EXPORT, !ExportPath.empty(), true))
-        {
-            // a size that is no whole number is not sent: the dialog says so itself
-            const auto size = [](const std::string& text, int64_t& value)
-            {
-                const std::from_chars_result parsed = std::from_chars(text.data(), text.data() + text.size(), value);
-                return !text.empty() && parsed.ec == std::errc() && parsed.ptr == text.data() + text.size();
-            };
-            int64_t width = 0;
-            int64_t height = 0;
-            if(!size(ExportWidth, width) || !size(ExportHeight, height))
-            {
-                ExportResult = "The window's width and height must be whole numbers.";
-                ExportFailed = true;
-            }
-            else
-            {
-                Json params = Json::object();
-                params["path"] = ExportPath;
-                if(!ExportTitle.empty())
-                {
-                    params["title"] = ExportTitle;
-                }
-                params["width"] = width;
-                params["height"] = height;
-                params["hud"] = ExportHud;
-                params["mechanism"] = ExportMechanism ? "auto" : "off";
-                params["quality"] = ExportQuality;
-                if(ExportExists && ExportOverwrite)
-                {
-                    params["overwrite"] = true;
-                }
-                Context.RunWatched(ExportPackOnly ? "export.pack" : "export.runtime", std::move(params));
-            }
-        }
-        ImGui::SameLine();
-        if(ui::button(Context, "export/cancel", "Close") || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
-        {
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::EndPopup();
+        Export.SyncFromSession(Session, false);
+        Json params = Json::object();
+        params["panel"] = "export";
+        Context.Run("ui.focus", std::move(params));
     }
 
     void EditorLayer::Impl::DrawMenuBar()
@@ -564,9 +313,9 @@ namespace mse::editor
             {
                 OpenPathDialog(FileDialogPurpose::COMPILE);
             }
-            if(Context.MenuItem("menu/File/Export", "Export program...", nullptr, false, true, menuIcon(ui::Icon::EXPORT)))
+            if(Context.MenuItem("menu/File/Export", "Export...", nullptr, false, true, menuIcon(ui::Icon::EXPORT)))
             {
-                OpenExportDialog();
+                OpenExportTab();
             }
             ImGui::SeparatorText("Results");
             // the recording of the last run, or a loaded one (results.save, results.load)
@@ -679,7 +428,7 @@ namespace mse::editor
             // A panel's entry shows the panel: it opens it if it is closed and brings it to the front of its tabs.
             const std::span<const PanelInfo> panels = getPanels();
             //one per panel, in the order of PanelId
-            constexpr auto panelIcons = std::to_array<ui::Icon>({ui::Icon::PANEL_TREE, ui::Icon::PANEL_PROPERTIES, ui::Icon::PANEL_VIEWPORT, ui::Icon::PANEL_ASSETS, ui::Icon::PANEL_CONSOLE, ui::Icon::PANEL_HISTORY, ui::Icon::PANEL_DIAGRAM, ui::Icon::TIME, ui::Icon::PANEL_PLOT, ui::Icon::PANEL_PLOT, ui::Icon::PANEL_PLOT, ui::Icon::PANEL_PLOT, ui::Icon::PANEL_SPECTRUM, ui::Icon::SENSOR, ui::Icon::PANEL_GRAPHICS, ui::Icon::GRID, ui::Icon::LAYERS, ui::Icon::BLOCK});
+            constexpr auto panelIcons = std::to_array<ui::Icon>({ui::Icon::PANEL_TREE, ui::Icon::PANEL_PROPERTIES, ui::Icon::PANEL_VIEWPORT, ui::Icon::PANEL_ASSETS, ui::Icon::PANEL_CONSOLE, ui::Icon::PANEL_HISTORY, ui::Icon::PANEL_DIAGRAM, ui::Icon::TIME, ui::Icon::PANEL_PLOT, ui::Icon::PANEL_PLOT, ui::Icon::PANEL_PLOT, ui::Icon::PANEL_PLOT, ui::Icon::PANEL_SPECTRUM, ui::Icon::SENSOR, ui::Icon::PANEL_GRAPHICS, ui::Icon::GRID, ui::Icon::LAYERS, ui::Icon::BLOCK, ui::Icon::EXPORT});
             static_assert(panelIcons.size() == PanelCount);
             for(uint32_t i = 0; i < PanelCount; ++i)
             {
@@ -806,6 +555,21 @@ namespace mse::editor
             {
                 Context.Run("sim.stop");
             }
+            ImGui::Separator();
+            const bool simInfinite = hasRun ? Session.GetSimRunner().IsInfinite() : Session.GetSimInfinite();
+            const bool simRecord = hasRun ? Session.GetSimRunner().IsRecording() : Session.GetSimRecord();
+            if(Context.MenuItem("menu/Simulate/Infinite", "Infinite Play", nullptr, simInfinite, true, menuIcon(ui::Icon::INFINITE_PLAY)))
+            {
+                Json params = Json::object();
+                params["infinite"] = !simInfinite;
+                Context.Run("sim.set_options", std::move(params));
+            }
+            if(Context.MenuItem("menu/Simulate/Record", "Record Results", nullptr, simRecord, true, menuIcon(ui::Icon::RECORD)))
+            {
+                Json params = Json::object();
+                params["record"] = !simRecord;
+                Context.Run("sim.set_options", std::move(params));
+            }
             ImGui::EndMenu();
         }
         Context.Item("menu/Simulation", "Simulate");
@@ -911,7 +675,7 @@ namespace mse::editor
         const std::span<const PanelInfo> panels = getPanels();
         // The order the panels are drawn in is the order of their tabs in a dock when a layout is built: the bottom
         // dock's tabs as the design has them (console, plots, spectrum, sensors, history, assets).
-        constexpr auto DrawOrder = std::to_array<PanelId>({PanelId::HIERARCHY, PanelId::LIBRARY, PanelId::INSPECTOR, PanelId::VIEWPORT, PanelId::NODES, PanelId::JACOBIAN, PanelId::STATES, PanelId::TIMELINE, PanelId::CONSOLE, PanelId::PLOT_1, PanelId::PLOT_2, PanelId::PLOT_3, PanelId::PLOT_4, PanelId::SPECTRUM, PanelId::POINTS, PanelId::HISTORY, PanelId::ASSETS, PanelId::GRAPHICS});
+        constexpr auto DrawOrder = std::to_array<PanelId>({PanelId::HIERARCHY, PanelId::LIBRARY, PanelId::EXPORT, PanelId::INSPECTOR, PanelId::VIEWPORT, PanelId::NODES, PanelId::JACOBIAN, PanelId::STATES, PanelId::TIMELINE, PanelId::CONSOLE, PanelId::PLOT_1, PanelId::PLOT_2, PanelId::PLOT_3, PanelId::PLOT_4, PanelId::SPECTRUM, PanelId::POINTS, PanelId::HISTORY, PanelId::ASSETS, PanelId::GRAPHICS});
         //every panel once
         static_assert(DrawOrder.size() == PanelCount);
         static_assert([](const auto& order)
@@ -949,6 +713,21 @@ namespace mse::editor
                     leftDock = hierarchyWindow->DockId;
                 }
                 Library.Draw(Context, open, leftDock);
+                break;
+            }
+            case PanelId::EXPORT:
+            {
+                ImGuiID leftDock = 0;
+                if(const ImGuiWindow* hierarchyWindow = ImGui::FindWindowByName(panels[static_cast<uint32_t>(PanelId::HIERARCHY)].Window); hierarchyWindow != nullptr)
+                {
+                    leftDock = hierarchyWindow->DockId;
+                }
+                bool browseRequested = false;
+                Export.Draw(Context, open, leftDock, browseRequested);
+                if(browseRequested)
+                {
+                    OpenPathDialog(FileDialogPurpose::EXPORT_PATH);
+                }
                 break;
             }
             case PanelId::INSPECTOR:
@@ -1192,6 +971,10 @@ namespace mse::editor
             {
                 Context.Run("results.load", std::move(params));
             }
+            else if(fileResult.Purpose == FileDialogPurpose::EXPORT_PATH)
+            {
+                Export.SetOutputPath(fileResult.Path);
+            }
             else
             {
                 Context.Run("file.compile", std::move(params));
@@ -1202,9 +985,6 @@ namespace mse::editor
             GuardAfterSave = false;
             GuardAction.clear();
         }
-
-        // --- export ---
-        DrawExportDialog(center);
 
         // --- about ---
         if(OpenAbout)

@@ -659,7 +659,7 @@ namespace mse
         return false;
     }
 
-    bool startScriptedRun(SimRunner& runner, const Scene& scene, SimStartOptions options, const ScriptRunOptions& scriptOptions, ModelReport& report, std::shared_ptr<ScriptRun>* run)
+    bool startScriptedRun(SimRunner& runner, const Scene& scene, SimStartOptions options, const ScriptRunOptions& scriptOptions, ModelReport& report, std::shared_ptr<ScriptRun>* run, std::shared_ptr<BlockRun>* blockRun)
     {
         std::shared_ptr<ScriptRun> scripts;
         if(hasRunnableScript(scene))
@@ -673,11 +673,20 @@ namespace mse
         {
             blockScripts = std::make_shared<LuaBlockScriptEvaluator>(scriptOptions);
         }
-        addBlockRun(scene, options, std::move(blockScripts));
+        BlockOutputOptions outputOptions = scriptOptions.Outputs;
+        if(outputOptions.BaseDirectory.empty() && !scriptOptions.ProjectDirectory.empty())
+        {
+            outputOptions.BaseDirectory = scriptOptions.ProjectDirectory;
+        }
+        std::shared_ptr<BlockRun> blocks = addBlockRun(scene, options, std::move(blockScripts), std::move(outputOptions));
         const bool started = runner.Start(scene, options, report);
         if(run != nullptr)
         {
             *run = started ? scripts : nullptr;
+        }
+        if(blockRun != nullptr)
+        {
+            *blockRun = started ? blocks : nullptr;
         }
         return started;
     }

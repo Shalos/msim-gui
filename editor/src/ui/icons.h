@@ -144,6 +144,8 @@ namespace mse::editor::ui
         FIELDS,
         TABLE,
         GROUP,
+        INFINITE_PLAY,
+        RECORD,
     };
 
     struct IconInfo

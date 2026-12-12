@@ -192,7 +192,10 @@ namespace mse::editor
         mSavedSerial = mUndoStack.GetDocumentSerial();
         //a run and its results belong to the document that is gone
         mSimRunner.Stop();
+        mSimInfinite = false;
+        mSimRecord = true;
         SetScriptRun(nullptr, false);
+        SetBlockRun(nullptr);
         mScriptCache.Clear();
         EndPlayback();
         mResults.reset();
@@ -238,6 +241,7 @@ namespace mse::editor
             //the scripts of the run read the input of the host that goes
             mSimRunner.Stop();
             SetScriptRun(nullptr, false);
+            SetBlockRun(nullptr);
         }
         mFrameHost = host;
     }
@@ -251,6 +255,16 @@ namespace mse::editor
     {
         mScriptRun = std::move(run);
         mScriptRunUsesInput = mScriptRun != nullptr && usesInput;
+    }
+
+    const std::shared_ptr<BlockRun>& EditorSession::GetBlockRun() const
+    {
+        return mBlockRun;
+    }
+
+    void EditorSession::SetBlockRun(std::shared_ptr<BlockRun> run)
+    {
+        mBlockRun = std::move(run);
     }
 
     std::filesystem::path EditorSession::GetProjectDirectory() const
@@ -358,6 +372,26 @@ namespace mse::editor
     const SimRunner& EditorSession::GetSimRunner() const
     {
         return mSimRunner;
+    }
+
+    bool EditorSession::GetSimInfinite() const
+    {
+        return mSimInfinite;
+    }
+
+    void EditorSession::SetSimInfinite(bool infinite)
+    {
+        mSimInfinite = infinite;
+    }
+
+    bool EditorSession::GetSimRecord() const
+    {
+        return mSimRecord;
+    }
+
+    void EditorSession::SetSimRecord(bool record)
+    {
+        mSimRecord = record;
     }
 
     const std::shared_ptr<SimRecording>& EditorSession::GetResults() const

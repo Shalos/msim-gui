@@ -50,6 +50,28 @@ namespace mse::editor
         uint32_t Height = 720;
         // Whether the program shows its small status window at start.
         bool Hud = true;
+        // Whether the exported program opens a 3D visualization window (false: headless real-time console/daemon runner).
+        bool Visualization = true;
+        // Whether the windowed runtime shows the interactive bottom playback controls bar.
+        bool Controls = false;
+        // Whether the simulation automatically restarts when it reaches end_time.
+        bool Loop = false;
+        // Whether the windowed runtime starts paused (ignored in non-interactive headless real-time mode).
+        bool StartPaused = false;
+        // Real-time playback speed multiplier at start (0.01 to 100.0).
+        double Speed = 1.0;
+        // Whether external signal output blocks (file/socket/MQTT/ROS 2) are enabled by default in the exported program.
+        bool AllowExternalOutputs = false;
+        // Whether interactive 3D camera orbit/pan/zoom/frame is enabled in the windowed runtime.
+        bool AllowCameraControl = true;
+        // Whether the windowed runtime starts borderless fullscreen on the primary monitor.
+        bool Fullscreen = false;
+        // Whether vertical sync is enabled in the windowed runtime (composed with quality preset and --no-vsync).
+        bool VSync = true;
+        // True: simulation runs continuously past end_time (infinite play; omitted from info.json when false).
+        bool Infinite = false;
+        // False: skip SimRecording frame & contact log appends for O(1) memory (omitted from info.json when true).
+        bool Record = true;
         // How the program draws the model's mechanism, as the editor's viewport draws it in the same mode: SHAPES
         // (lit shapes of bodies without a mesh, joints, spring-dampers, points of interest), WIRES (the links of
         // bodies without a mesh and the glyphs), BOTH, OFF (the key M steps through them). AUTO: SHAPES if the scene
@@ -212,4 +234,57 @@ namespace mse::editor
 
     // The name an export gives a scene: the options' name, else the stem of the document's file, else "scene".
     std::string getExportName(const ExportOptions& options, const std::filesystem::path& documentPath);
+
+    // Linkage of a generated C/C++ model library wrapper (exportLibrary / export.library).
+    enum class LibraryLinkage : uint8_t
+    {
+        STATIC = 0,
+        SHARED
+    };
+
+    std::string_view getLibraryLinkageName(LibraryLinkage linkage);
+    bool parseLibraryLinkage(std::string_view text, LibraryLinkage& linkage);
+
+    // Options for exporting a scene as a standalone C/C++ library + headers + CMake project wrapping msim_sdk.
+    struct LibraryExportOptions
+    {
+        ExportOptions Pack;
+        // Sanitized C identifier / namespace stem; empty derives from Pack.Name.
+        std::string Identifier;
+        LibraryLinkage Linkage = LibraryLinkage::STATIC;
+        // C++ standard for generated CMakeLists.txt ("17" or "20").
+        std::string CxxStandard = "20";
+        // True: embed the cooked .msimpak byte array inside src/<id>_pack_data.c. False: write data/<id>.msimpak.
+        bool EmbedPack = true;
+        bool GenerateCmake = true;
+        bool GenerateCppWrapper = true;
+        bool GenerateExample = true;
+        // True: copy msim_sdk headers and shared/import libraries from the discovered SDK directory into the output.
+        bool BundleSdk = true;
+        // True: allow writing into a non-empty existing output directory.
+        bool Overwrite = false;
+        // Optional explicit SDK directory (containing include/msim_sdk.h and lib/). Empty: auto-discover.
+        std::filesystem::path SdkDir;
+    };
+
+    struct LibraryExportResult
+    {
+        ExportReport Report;
+        std::string Identifier;
+        std::filesystem::path OutputDirectory;
+        // Relative forward-slash paths of every file written into OutputDirectory.
+        std::vector<std::string> Files;
+        bool SdkBundled = false;
+        uint64_t TotalBytes = 0;
+    };
+
+    // Locates the msim_sdk staging directory (containing include/msim_sdk.h): checks explicitDir, MSE_SDK_DIR,
+    // <self>/sdk, <self>/../editor/sdk, and <self>/../../editor/sdk. Returns empty path with error on failure.
+    std::filesystem::path findSdkDirectory(const std::filesystem::path& explicitDir, std::string& error);
+
+    // Converts an arbitrary string into a valid, non-keyword C/C++ identifier (fallback "model").
+    std::string sanitizeCIdentifier(std::string_view raw);
+
+    // Exports a scene into outputDirectory as a portable C99/C++ library + CMake project using msim_sdk.
+    bool exportLibrary(const Scene& scene, const std::filesystem::path& projectDirectory, const std::filesystem::path& outputDirectory, const LibraryExportOptions& options, LibraryExportResult& result, std::string& error);
 }

@@ -21,7 +21,8 @@ namespace mse::editor
         SAVE_AS,
         COMPILE,
         SAVE_RESULTS,
-        LOAD_RESULTS
+        LOAD_RESULTS,
+        EXPORT_PATH
     };
 
     enum class FileDialogAction : uint8_t

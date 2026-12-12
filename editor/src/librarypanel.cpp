@@ -71,6 +71,10 @@ namespace mse::editor
             // Outputs
             {"scope", "Outputs", "Scope", "Plots up to 8 input signals live during simulation.", "In: u1..u8", K::BLOCK, static_cast<uint8_t>(BlockKind::SCOPE), "scope"},
             {"actuator", "Outputs", "Actuator", "Drives a body force/torque, spring-damper property, or model parameter.", "In: u1  |  Out: target", K::BLOCK, static_cast<uint8_t>(BlockKind::ACTUATOR), "actuator"},
+            {"file_output", "Outputs", "File Output", "Streams combined scalar/vector signals to a file on disk (CSV, TSV, JSON, or binary).", "In: u1..u8", K::BLOCK, static_cast<uint8_t>(BlockKind::FILE_OUTPUT), "file_output"},
+            {"socket_output", "Outputs", "TCP/UDP Output", "Streams combined scalar/vector signals over non-blocking UDP or TCP client sockets.", "In: u1..u8", K::BLOCK, static_cast<uint8_t>(BlockKind::SOCKET_OUTPUT), "socket_output"},
+            {"mqtt_output", "Outputs", "MQTT Output", "Publishes combined scalar/vector signals to an OASIS MQTT 3.1.1 broker.", "In: u1..u8", K::BLOCK, static_cast<uint8_t>(BlockKind::MQTT_OUTPUT), "mqtt_output"},
+            {"ros2_output", "Outputs", "ROS 2 Output", "Publishes combined scalar/vector signals as typed ROS 2 messages via rosbridge WebSocket or UDP JSON.", "In: u1..u8", K::BLOCK, static_cast<uint8_t>(BlockKind::ROS2_OUTPUT), "ros2_output"},
 
             // Forces
             {"gravity", "Forces", "Gravity", "Uniform gravitational acceleration field acting on dynamic bodies.", "World field", K::FORCE, static_cast<uint8_t>(ForceType::GRAVITY), "gravity"},
@@ -210,6 +214,33 @@ namespace mse::editor
             if(static_cast<BlockKind>(item.SubKind) == BlockKind::SCRIPT)
             {
                 block["script_code"] = ui::DefaultScriptBlockCode;
+            }
+            else if(static_cast<BlockKind>(item.SubKind) == BlockKind::FILE_OUTPUT)
+            {
+                block["output_format"] = "csv";
+                block["file_path"] = "signals.csv";
+            }
+            else if(static_cast<BlockKind>(item.SubKind) == BlockKind::SOCKET_OUTPUT)
+            {
+                block["output_format"] = "json_object";
+                block["socket_protocol"] = "udp";
+                block["host"] = "127.0.0.1";
+                block["port"] = 9000;
+            }
+            else if(static_cast<BlockKind>(item.SubKind) == BlockKind::MQTT_OUTPUT)
+            {
+                block["output_format"] = "json_object";
+                block["host"] = "127.0.0.1";
+                block["port"] = 1883;
+                block["topic"] = "msim/signals";
+            }
+            else if(static_cast<BlockKind>(item.SubKind) == BlockKind::ROS2_OUTPUT)
+            {
+                block["host"] = "127.0.0.1";
+                block["port"] = 9090;
+                block["topic"] = "/msim/signals";
+                block["ros2_transport"] = "rosbridge";
+                block["ros2_message_type"] = "float64_multi_array";
             }
             components["Block"] = std::move(block);
             break;

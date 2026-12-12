@@ -111,6 +111,8 @@ namespace mse::editor
             if(!layout.Moved[static_cast<uint32_t>(ToolbarGroup::RUN_EXTRA)])
             {
                 add(side);
+                add(side);
+                add(side);
                 add(speed);
             }
             add(separator);
@@ -528,11 +530,49 @@ namespace mse::editor
                     context.Run("sim.stop");
                 }
             }
+            const bool infinite = hasRun ? runner.IsInfinite() : session.GetSimInfinite();
+            const bool recording = hasRun ? runner.IsRecording() : session.GetSimRecord();
+            const bool recordingFull = hasRun && runner.IsRecordingFull();
+            const auto setInfinite = [&context](bool value)
+            {
+                Json params = Json::object();
+                params["infinite"] = value;
+                context.Run("sim.set_options", std::move(params));
+            };
+            const auto setRecord = [&context](bool value)
+            {
+                Json params = Json::object();
+                params["record"] = value;
+                context.Run("sim.set_options", std::move(params));
+            };
+            const char* infiniteTip = infinite ? "Infinite play is on: run continues past end time (click to stop at end time)" : "Infinite play: run continuously past end time without stopping";
+            const char* recordTip = recording ? "Record samples is on: click to pause recording and save memory" : (recordingFull ? "Recording auto-paused (buffer full): click to resume recording" : "Record samples is off: click to record time-history samples");
             if(onRow(ToolbarGroup::RUN_EXTRA))
             {
                 if(ui::iconButton(context, "run/reset", ui::Icon::RESET_RUN, "Reset", "Reset to the start", "Ctrl+Shift+F5", hasRun, false, ui::ButtonSize::TOOLBAR, "No run"))
                 {
                     reset();
+                }
+                bool infiniteValue = infinite;
+                if(ui::toggle(context, "run/infinite", infiniteTip, infiniteValue, ui::Icon::INFINITE_PLAY, true, {}, ui::ButtonSize::TOOLBAR))
+                {
+                    setInfinite(infiniteValue);
+                }
+                bool recordValue = recording;
+                if(ui::coloredIconToggle(context,
+                                         "run/record",
+                                         ui::Icon::RECORD,
+                                         recordTip,
+                                         recordValue,
+                                         colors.ChipErrorBg,
+                                         colors.ChipErrorText,
+                                         recordingFull ? colors.ChipWarnBg : 0,
+                                         recordingFull ? colors.ChipWarnText : colors.TextSecondary,
+                                         true,
+                                         {},
+                                         ui::ButtonSize::TOOLBAR))
+                {
+                    setRecord(recordValue);
                 }
                 std::string committed;
                 if(ui::numberField(context, "run/speed", speedText, committed, "\xC3\x97", SpeedFieldWidth))
@@ -662,6 +702,14 @@ namespace mse::editor
                     {
                         reset();
                     }
+                    if(ui::menuAction(context, "toolbar/overflow/infinite", ui::Icon::INFINITE_PLAY, "Infinite play", infiniteTip, {}, true, infinite))
+                    {
+                        setInfinite(!infinite);
+                    }
+                    if(ui::menuAction(context, "toolbar/overflow/record", ui::Icon::RECORD, "Record samples", recordTip, {}, true, recording))
+                    {
+                        setRecord(!recording);
+                    }
                     ImGui::AlignTextToFramePadding();
                     ImGui::TextUnformatted("Speed");
                     ImGui::SameLine();
@@ -781,9 +829,21 @@ namespace mse::editor
                 const std::string time = "t = " + formatSeconds(runner.GetTime()) + " s";
                 next();
                 ui::statusText(context, "run/time", ui::ChipKind::NEUTRAL, time, formatSeconds(runner.GetTime()));
-                const std::string steps = "step " + std::to_string(runner.GetStepCount()) + " / " + std::to_string(runner.GetTotalSteps());
+                const std::string steps = runner.IsInfinite() ? ("step " + std::to_string(runner.GetStepCount()) + " (inf)") : ("step " + std::to_string(runner.GetStepCount()) + " / " + std::to_string(runner.GetTotalSteps()));
                 next();
                 ui::statusText(context, "run/steps", ui::ChipKind::NEUTRAL, steps, std::to_string(runner.GetStepCount()));
+                if(!runner.IsRecording())
+                {
+                    next();
+                    if(runner.IsRecordingFull())
+                    {
+                        ui::statusText(context, "run/record_state", ui::ChipKind::WARNING, "Rec full", "full", 0.0f, "Recording auto-paused because the recording buffer or contact log reached its limit");
+                    }
+                    else
+                    {
+                        ui::statusText(context, "run/record_state", ui::ChipKind::NEUTRAL, "No rec", "off", 0.0f, "Sample recording is off (running with O(1) memory)");
+                    }
+                }
                 if(run == SimState::FAILED)
                 {
                     const std::string failure = "Run failed: " + runner.GetError();

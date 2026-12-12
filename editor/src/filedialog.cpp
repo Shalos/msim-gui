@@ -115,6 +115,8 @@ namespace mse::editor
                 return "Save Results As###Path";
             case FileDialogPurpose::LOAD_RESULTS:
                 return "Load Results###Path";
+            case FileDialogPurpose::EXPORT_PATH:
+                return "Select Export Output###Path";
             case FileDialogPurpose::NONE:
                 break;
             }
@@ -133,6 +135,8 @@ namespace mse::editor
                 return "Save";
             case FileDialogPurpose::COMPILE:
                 return "Compile";
+            case FileDialogPurpose::EXPORT_PATH:
+                return "Select";
             case FileDialogPurpose::NONE:
                 break;
             }
@@ -152,6 +156,8 @@ namespace mse::editor
             case FileDialogPurpose::SAVE_RESULTS:
             case FileDialogPurpose::LOAD_RESULTS:
                 return "Results (*.msimres)";
+            case FileDialogPurpose::EXPORT_PATH:
+                return "All files (*)";
             case FileDialogPurpose::NONE:
                 break;
             }
@@ -170,6 +176,7 @@ namespace mse::editor
                 return ".msimres";
             case FileDialogPurpose::OPEN:
             case FileDialogPurpose::LOAD_RESULTS:
+            case FileDialogPurpose::EXPORT_PATH:
             case FileDialogPurpose::NONE:
                 break;
             }
@@ -178,7 +185,7 @@ namespace mse::editor
 
         bool isSavePurpose(FileDialogPurpose purpose)
         {
-            return purpose == FileDialogPurpose::SAVE_AS || purpose == FileDialogPurpose::COMPILE || purpose == FileDialogPurpose::SAVE_RESULTS;
+            return purpose == FileDialogPurpose::SAVE_AS || purpose == FileDialogPurpose::COMPILE || purpose == FileDialogPurpose::SAVE_RESULTS || purpose == FileDialogPurpose::EXPORT_PATH;
         }
 
         std::string describeFileType(std::string_view extension)

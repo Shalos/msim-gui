@@ -27,6 +27,7 @@ namespace mse
         // Window size in screen coordinates, or the size of the offscreen target in pixels.
         uint32_t Width = 1600;
         uint32_t Height = 900;
+        bool Fullscreen = false;
         bool VSync = true;
         // Passed through resolveValidationRequest (render/devicemanager.h).
         bool EnableValidation = false;

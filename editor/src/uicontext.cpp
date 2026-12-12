@@ -493,7 +493,7 @@ namespace mse::editor
         return false;
     }
 
-    bool UiContext::TextField(std::string_view name, const char* id, const std::string& current, std::string& committed, float width, bool enabled, std::string_view display)
+    bool UiContext::TextField(std::string_view name, const char* id, const std::string& current, std::string& committed, float width, bool enabled, std::string_view display, ImGuiInputTextFlags extraFlags)
     {
         const bool editing = mEditItem == name;
         const bool rounded = !display.empty() && display != current;
@@ -511,7 +511,7 @@ namespace mse::editor
             ImGui::SetNextItemWidth(width);
         }
         ImGui::BeginDisabled(!enabled);
-        const bool entered = ImGui::InputText(id, buffer, UiTextCapacity, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+        const bool entered = ImGui::InputText(id, buffer, UiTextCapacity, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll | extraFlags);
         ImGui::EndDisabled();
         const bool activated = ImGui::IsItemActivated();
         const bool deactivated = ImGui::IsItemDeactivated();
@@ -519,7 +519,9 @@ namespace mse::editor
         {
             mSubmittedItem = std::string(name);
         }
-        Item(name, editing ? std::string_view(mEditText) : std::string_view(current), enabled);
+        const bool masked = (extraFlags & ImGuiInputTextFlags_Password) != 0;
+        const std::string_view shownItem = editing ? std::string_view(mEditText) : std::string_view(current);
+        Item(name, masked ? (shownItem.empty() ? std::string_view() : std::string_view("***")) : shownItem, enabled);
         if(rounded && !editing)
         {
             ItemRect(std::string(name) + "/shown", ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ImGui::IsItemVisible(), enabled, display);

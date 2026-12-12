@@ -190,10 +190,11 @@ namespace mse
                     widths.Widths[b] = InvalidWidth;
                 }
                 break;
-            case BlockKind::SCOPE:
-            case BlockKind::ACTUATOR:
-                break;
             default:
+                if(!hasBlockOutput(block.Kind))
+                {
+                    break;
+                }
                 node.Fixed = false;
                 break;
             }
@@ -501,6 +502,18 @@ namespace mse
                     issues.push_back({entity, {"inputs", "a scope draws at most " + std::to_string(MaxScopeValues) + " curves, and its inputs have " + std::to_string(total) + " values"}});
                 }
             }
+            if(isExternalOutputBlock(kind))
+            {
+                uint32_t total = 0;
+                for(uint32_t k = 0; k < inputs; ++k)
+                {
+                    total += effective(b, k);
+                }
+                if(total > MaxOutputChannels)
+                {
+                    issues.push_back({entity, {"inputs", describeBlockKind(kind) + " takes at most " + std::to_string(MaxOutputChannels) + " channels, and its inputs have " + std::to_string(total) + " values"}});
+                }
+            }
         }
 
         //the labels, for display: a block's follow its inputs', so each block is labelled after its inputs (a depth-first
@@ -539,7 +552,12 @@ namespace mse
                 pending.pop_back();
                 state[b] = 2;
                 const uint32_t w = widths.Widths[b];
-                if(node.Fixed || !isKnownWidth(w))
+                const bool externalOutput = isExternalOutputBlock(node.Component->Kind);
+                if(!externalOutput && (node.Fixed || !isKnownWidth(w)))
+                {
+                    continue;
+                }
+                if(externalOutput && node.OwnError)
                 {
                     continue;
                 }
@@ -554,15 +572,35 @@ namespace mse
                     return named;
                 };
                 std::vector<std::string> mine;
-                if(node.Component->Kind == BlockKind::COMBINE)
+                if(node.Component->Kind == BlockKind::COMBINE || externalOutput)
                 {
                     for(uint32_t k = 0; k < node.Inputs.size(); ++k)
                     {
+                        const uint32_t ew = effective(b, k);
+                        if(!isKnownWidth(ew))
+                        {
+                            continue;
+                        }
                         std::vector<std::string> in = inputLabels(k);
-                        in.resize(std::max<uint64_t>(in.size(), isKnownWidth(effective(b, k)) ? effective(b, k) : 0));
+                        in.resize(std::max<uint64_t>(in.size(), ew));
+                        const std::string inputName = scene.GetName(widths.Blocks[node.Inputs[k]]);
                         if(in.size() == 1 && in[0].empty())
                         {
-                            in[0] = scene.GetName(widths.Blocks[node.Inputs[k]]);
+                            in[0] = inputName;
+                        }
+                        else if(externalOutput)
+                        {
+                            for(uint64_t idx = 0; idx < in.size(); ++idx)
+                            {
+                                if(in[idx].empty())
+                                {
+                                    in[idx] = in.size() == 1 ? inputName : (inputName + "_" + std::to_string(idx + 1));
+                                }
+                                else
+                                {
+                                    in[idx] = inputName + "." + in[idx];
+                                }
+                            }
                         }
                         mine.insert(mine.end(), in.begin(), in.end());
                     }
@@ -578,7 +616,10 @@ namespace mse
                         }
                     }
                 }
-                mine.resize(w);
+                if(!externalOutput)
+                {
+                    mine.resize(w);
+                }
                 labels[b] = std::move(mine);
             }
         }
@@ -587,6 +628,10 @@ namespace mse
             if(isKnownWidth(widths.Widths[b]))
             {
                 labels[b].resize(widths.Widths[b]);
+                widths.Labels[b] = std::move(labels[b]);
+            }
+            else if(isExternalOutputBlock(nodes[b].Component->Kind) && !nodes[b].OwnError)
+            {
                 widths.Labels[b] = std::move(labels[b]);
             }
         }

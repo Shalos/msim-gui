@@ -178,6 +178,7 @@ namespace mse
             windowDesc.Title = desc.Name;
             windowDesc.Width = desc.Width;
             windowDesc.Height = desc.Height;
+            windowDesc.Fullscreen = desc.Fullscreen;
             impl.WindowHandle = Window::Create(windowDesc, impl.Events);
             if(impl.WindowHandle == nullptr)
             {

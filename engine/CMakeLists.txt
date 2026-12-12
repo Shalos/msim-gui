@@ -20,6 +20,7 @@ target_sources(mse_engine
         src/core/layer.cpp
         src/core/layerstack.cpp
         src/core/log.cpp
+        src/core/netsocket.cpp
         src/core/pack.cpp
         src/core/uuid.cpp
         src/core/version.cpp
@@ -46,6 +47,9 @@ target_sources(mse_engine
         src/asset/meshprimitives.cpp
         src/analysis/blockplan.cpp
         src/analysis/blockrun.cpp
+        src/analysis/mqttclient.cpp
+        src/analysis/outputformat.cpp
+        src/analysis/ros2client.cpp
         src/analysis/signals.cpp
         src/analysis/spectrum.cpp
         src/sim/bindings.cpp
@@ -123,6 +127,7 @@ target_sources(mse_engine
             include/mse/core/layer.h
             include/mse/core/layerstack.h
             include/mse/core/log.h
+            include/mse/core/netsocket.h
             include/mse/core/pack.h
             include/mse/core/uuid.h
             include/mse/core/version.h
@@ -149,6 +154,9 @@ target_sources(mse_engine
             include/mse/asset/meshprimitives.h
             include/mse/analysis/blockplan.h
             include/mse/analysis/blockrun.h
+            include/mse/analysis/mqttclient.h
+            include/mse/analysis/outputformat.h
+            include/mse/analysis/ros2client.h
             include/mse/analysis/signals.h
             include/mse/analysis/spectrum.h
             include/mse/sim/bindings.h
@@ -285,4 +293,7 @@ target_link_libraries(mse_engine PRIVATE Jolt)
 # Scripting: the script module's sources use Lua (built as C in external/). No public header of the engine includes
 # a header of Lua, so the engine's users need the library, not its include path.
 target_link_libraries(mse_engine PRIVATE lua)
+if(WIN32)
+    target_link_libraries(mse_engine PRIVATE ws2_32)
+endif()
 mse_set_warnings(mse_engine)

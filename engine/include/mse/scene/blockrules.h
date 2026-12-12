@@ -23,8 +23,13 @@ namespace mse
         uint32_t Max = 0;
     };
     BlockInputCount getBlockInputCount(BlockKind kind);
-    // Every kind but scope and actuator has an output (a channel of the run).
+    // True for external signal output sink blocks (file_output, ...).
+    bool isExternalOutputBlock(BlockKind kind);
+    // Every kind except sinks (scope, actuator, external outputs) has an output (a channel of the run).
     bool hasBlockOutput(BlockKind kind);
+    // Short phrase for an error message when a block tries to take an input from a sink block ("a scope", "an
+    // actuator", "a file output block", ...).
+    std::string describeNoOutputBlock(BlockKind kind);
     // integrator and low_pass: their output is their state, so a loop through them is not algebraic.
     bool isDelayingBlock(BlockKind kind);
     // "gain", "low_pass", ... as files name the kind.

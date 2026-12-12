@@ -5,6 +5,8 @@
 #include <memory>
 #include <string>
 
+#include "mse/analysis/blockrun.h"
+#include "mse/analysis/outputformat.h"
 #include "mse/core/input.h"
 #include "mse/scene/scene.h"
 #include "mse/script/scripthost.h"
@@ -51,6 +53,8 @@ namespace mse
         const Input* Keys = nullptr;
         // RUN (the editor) or RUNTIME (the exported program).
         ScriptContext Context = ScriptContext::RUN;
+        // Configuration for external signal output blocks (file_output, ...).
+        BlockOutputOptions Outputs;
     };
 
     class ScriptRun : public SimRunHooks
@@ -94,6 +98,7 @@ namespace mse
     // returns.
     // A script that fails while the run begins (a file that does not load, an error in on_create or on_start)
     // does not refuse the start: the run exists, FAILED, with the error in runner.GetError() and run->GetError().
-    // `run` receives the ScriptRun, or nullptr if there is none.
-    bool startScriptedRun(SimRunner& runner, const Scene& scene, SimStartOptions options, const ScriptRunOptions& scriptOptions, ModelReport& report, std::shared_ptr<ScriptRun>* run = nullptr);
+    // `run` receives the ScriptRun, or nullptr if there is none; `blockRun` receives the BlockRun, or nullptr if
+    // the scene has no blocks.
+    bool startScriptedRun(SimRunner& runner, const Scene& scene, SimStartOptions options, const ScriptRunOptions& scriptOptions, ModelReport& report, std::shared_ptr<ScriptRun>* run = nullptr, std::shared_ptr<BlockRun>* blockRun = nullptr);
 }

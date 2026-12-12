@@ -329,6 +329,49 @@ namespace mse::editor::ui
         return false;
     }
 
+    bool coloredIconToggle(UiContext& context, std::string_view name, Icon icon, std::string_view tooltipText, bool& value, ImU32 activeBg, ImU32 activeFg, ImU32 inactiveBg, ImU32 inactiveFg, bool enabled, std::string_view shortcut, ButtonSize size)
+    {
+        const ThemeSizes scaled = sizes();
+        const ThemeColors& colors = getThemeColors();
+        const float side = getButtonSide(size);
+        placeWidget(context, side);
+        const std::string id = idOf(name);
+        ImGui::BeginDisabled(!enabled);
+        const bool pressed = ImGui::InvisibleButton(id.c_str(), ImVec2(side, side));
+        ImGui::EndDisabled();
+        const bool hovered = enabled && ImGui::IsItemHovered();
+        const bool held = enabled && ImGui::IsItemActive();
+        const ImVec2 min = ImGui::GetItemRectMin();
+        const ImVec2 max = ImGui::GetItemRectMax();
+        context.Item(name, value ? "true" : "false", enabled);
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        ImU32 background = value ? activeBg : inactiveBg;
+        ImU32 foreground = !enabled ? colors.TextDisabled : (value ? activeFg : (inactiveFg != 0 ? inactiveFg : colors.TextSecondary));
+        if(enabled)
+        {
+            if(held)
+            {
+                background = colors.BgButtonActive;
+            }
+            else if(hovered && background == 0)
+            {
+                background = colors.BgButtonHover;
+            }
+        }
+        if(background != 0)
+        {
+            draw->AddRectFilled(min, max, background, scaled.RadiusSmall);
+        }
+        drawIcon(draw, icon, min, max, size == ButtonSize::TOOLBAR ? scaled.Icon : scaled.IconSmall + 1.0f * getThemeScale(), foreground);
+        tooltip(context, name, tooltipText, shortcut, {}, enabled);
+        if(pressed && enabled)
+        {
+            value = !value;
+            return true;
+        }
+        return false;
+    }
+
     bool toggleChip(UiContext& context, std::string_view name, std::string_view label, bool& value, bool enabled)
     {
         const ThemeSizes scaled = sizes();

@@ -213,6 +213,11 @@ namespace mse
         std::vector<Vec3> ElementTorques;
         std::vector<uint8_t> HasElementForce;
         uint32_t ElementForceCount = 0;
+        // Layer 5: External host/SDK wrenches (RuntimePlayer / C SDK).
+        std::vector<Vec3> ExternalForces;
+        std::vector<Vec3> ExternalTorques;
+        std::vector<uint8_t> HasExternalForce;
+        uint32_t ExternalForceCount = 0;
         // msim-core's spring-dampers, by index (one of the two lists, by the dimension): it keeps them in a vector
         // that is reserved before the first is created and never grows afterwards, so the addresses stay valid.
         std::vector<msim::planar::SpringDamper<double>*> PlanarSprings;
@@ -304,6 +309,11 @@ namespace mse
         {
             force = force + ElementForces[body];
             torque = torque + ElementTorques[body];
+        }
+        if(HasExternalForce[body] != 0)
+        {
+            force = force + ExternalForces[body];
+            torque = torque + ExternalTorques[body];
         }
         ApplyBodyForce(body, force, torque);
         CurrentResults = nullptr;
@@ -420,6 +430,9 @@ namespace mse
         ElementForces.assign(Info.Bodies.size(), Vec3(0.0));
         ElementTorques.assign(Info.Bodies.size(), Vec3(0.0));
         HasElementForce.assign(Info.Bodies.size(), 0);
+        ExternalForces.assign(Info.Bodies.size(), Vec3(0.0));
+        ExternalTorques.assign(Info.Bodies.size(), Vec3(0.0));
+        HasExternalForce.assign(Info.Bodies.size(), 0);
         for(const SimBodyInfo& body : Info.Bodies)
         {
             LoadForces.push_back(body.Force);
@@ -914,6 +927,7 @@ namespace mse
         ClearScriptForces();
         ClearBlockForces();
         ClearElementForces();
+        ClearExternalForces();
         if(mImpl->SpringsChanged)
         {
             for(uint32_t index = 0; index < mImpl->Info.SpringDampers.size(); ++index)
@@ -1313,6 +1327,73 @@ namespace mse
     Vec3 SimModel::GetElementTorque(uint32_t body) const
     {
         return body < mImpl->ElementTorques.size() ? mImpl->ElementTorques[body] : Vec3(0.0);
+    }
+
+    bool SimModel::SetExternalWrench(uint32_t body, const Vec3& force, const Vec3& torque)
+    {
+        Impl& impl = *mImpl;
+        if(body == 0 || body >= impl.Info.Bodies.size() || impl.Info.Bodies[body].Ground || impl.Info.Analysis != AnalysisType::DYNAMIC)
+        {
+            return false;
+        }
+        if(!std::isfinite(force.x) || !std::isfinite(force.y) || !std::isfinite(force.z) || !std::isfinite(torque.x) || !std::isfinite(torque.y) || !std::isfinite(torque.z))
+        {
+            return false;
+        }
+        const bool planar = impl.Info.Dimension == ModelDimension::PLANAR;
+        impl.ExternalForces[body] = planar ? Vec3(force.x, force.y, 0.0) : force;
+        impl.ExternalTorques[body] = planar ? Vec3(0.0, 0.0, torque.z) : torque;
+        if(impl.HasExternalForce[body] == 0)
+        {
+            impl.HasExternalForce[body] = 1;
+            impl.ExternalForceCount++;
+        }
+        impl.ApplyTotalForce(body);
+        return true;
+    }
+
+    bool SimModel::SetExternalForce(uint32_t body, const Vec3& force)
+    {
+        const Vec3 currentTorque = GetExternalTorque(body);
+        return SetExternalWrench(body, force, currentTorque);
+    }
+
+    bool SimModel::SetExternalTorque(uint32_t body, const Vec3& torque)
+    {
+        const Vec3 currentForce = GetExternalForce(body);
+        return SetExternalWrench(body, currentForce, torque);
+    }
+
+    void SimModel::ClearExternalForce(uint32_t body)
+    {
+        Impl& impl = *mImpl;
+        if(body >= impl.HasExternalForce.size() || impl.HasExternalForce[body] == 0)
+        {
+            return;
+        }
+        impl.ExternalForces[body] = Vec3(0.0);
+        impl.ExternalTorques[body] = Vec3(0.0);
+        impl.HasExternalForce[body] = 0;
+        impl.ExternalForceCount--;
+        impl.ApplyTotalForce(body);
+    }
+
+    void SimModel::ClearExternalForces()
+    {
+        for(uint32_t body = 0; mImpl->ExternalForceCount > 0 && body < mImpl->HasExternalForce.size(); ++body)
+        {
+            ClearExternalForce(body);
+        }
+    }
+
+    Vec3 SimModel::GetExternalForce(uint32_t body) const
+    {
+        return body < mImpl->ExternalForces.size() ? mImpl->ExternalForces[body] : Vec3(0.0);
+    }
+
+    Vec3 SimModel::GetExternalTorque(uint32_t body) const
+    {
+        return body < mImpl->ExternalTorques.size() ? mImpl->ExternalTorques[body] : Vec3(0.0);
     }
 
     bool SimModel::GetBodyLoad(uint32_t body, Vec3& force, Vec3& torque) const

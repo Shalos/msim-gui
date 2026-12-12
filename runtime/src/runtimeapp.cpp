@@ -1,17 +1,21 @@
 #include "runtimeapp.h"
 
 #include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <chrono>
 #include <cmath>
+#include <csignal>
 #include <format>
 #include <iostream>
 #include <memory>
 #include <optional>
 #include <span>
+#include <thread>
 #include <vector>
 
 #include "mse/app/application.h"
+#include "mse/scene/blockrules.h"
 #include "mse/core/args.h"
 #include "mse/core/fileio.h"
 #include "mse/core/json.h"
@@ -33,6 +37,13 @@ namespace mse::runtime
         constexpr uint32_t MaxSize = MaxPackWindowSize;
         // Most frame times --stats keeps for the median (800 KB; --frames allows 10,000,000 frames).
         constexpr uint64_t MaxStatsFrames = 100000;
+
+        std::atomic<bool> HeadlessStopRequested{false};
+
+        void onHeadlessSignal(int)
+        {
+            HeadlessStopRequested.store(true);
+        }
 
         constexpr std::string_view HelpTail = R"(
 The scene is looked for in this order: the pack appended to this program's own file (an exported program);
@@ -421,6 +432,10 @@ damaged; 6 the pack has a newer format version; 7 the file given is not a pack; 
             std::string error;
             PlayerOptions playerOptions;
             playerOptions.Paused = true;
+            playerOptions.Loop = false;
+            playerOptions.Infinite = false;
+            playerOptions.Record = true;
+            playerOptions.AllowExternalOutputs = false;
             const std::unique_ptr<RuntimePlayer> player = RuntimePlayer::Create(pack, playerOptions, kind, error);
             if(player == nullptr)
             {
@@ -483,14 +498,126 @@ damaged; 6 the pack has a newer format version; 7 the file given is not a pack; 
             return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         }
 
-        // The frames: with a window until it is closed (or for --frames N frames), headless for N frames.
-        int32_t play(const RuntimeOptions& options, const std::shared_ptr<PackReader>& pack, std::chrono::steady_clock::time_point programStart, double packOpenMilliseconds)
+        // Headless real-time console/daemon runner: zero Vulkan device and zero GLFW window.
+        int32_t runHeadlessRealtime(const RuntimeOptions& options, const std::shared_ptr<PackReader>& pack, const PackInfo& info)
         {
             PackError kind = PackError::NONE;
             std::string error;
             PlayerOptions playerOptions;
-            playerOptions.Paused = options.Paused;
-            playerOptions.Speed = options.Speed;
+            // Non-interactive headless runner always auto-runs.
+            playerOptions.Paused = false;
+            playerOptions.Speed = options.HasSpeed ? options.Speed : info.Speed;
+            playerOptions.Loop = options.Loop || (!options.NoLoop && info.Loop);
+            playerOptions.Infinite = options.Infinite || (!options.NoInfinite && info.Infinite);
+            playerOptions.Record = options.Record || (!options.NoRecord && info.Record);
+            playerOptions.AllowExternalOutputs = options.AllowExternalOutputs || (!options.NoExternalOutputs && info.AllowExternalOutputs);
+
+            const std::unique_ptr<RuntimePlayer> player = RuntimePlayer::Create(pack, playerOptions, kind, error);
+            if(player == nullptr)
+            {
+                std::cerr << "msim-runtime: " << error << std::endl;
+                return getPackExitStatus(kind);
+            }
+
+            HeadlessStopRequested.store(false);
+            const auto prevInt = std::signal(SIGINT, &onHeadlessSignal);
+            const auto prevTerm = std::signal(SIGTERM, &onHeadlessSignal);
+
+            std::cout << "msim-runtime headless: " << info.Name
+                      << " (speed x" << formatDouble(playerOptions.Speed)
+                      << ", loop=" << (playerOptions.Loop ? "on" : "off")
+                      << ", infinite=" << (playerOptions.Infinite ? "on" : "off")
+                      << ", record=" << (playerOptions.Record ? "on" : "off")
+                      << ", external_outputs=" << (playerOptions.AllowExternalOutputs ? "on" : "off") << ")" << std::endl;
+
+            if(!player->Start(nullptr))
+            {
+                std::signal(SIGINT, prevInt);
+                std::signal(SIGTERM, prevTerm);
+                std::cerr << "msim-runtime: " << player->GetFailure() << std::endl;
+                return ExitRunFailed;
+            }
+
+            std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
+            while(!HeadlessStopRequested.load())
+            {
+                const SimState state = player->GetState();
+                if(state == SimState::FAILED || (!playerOptions.Loop && state == SimState::FINISHED))
+                {
+                    break;
+                }
+                const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+                const double dt = std::min(0.1, std::chrono::duration<double>(now - last).count());
+                last = now;
+                if(dt > 0.0)
+                {
+                    player->Advance(dt);
+                }
+                const SimState after = player->GetState();
+                if(after == SimState::FAILED || (!playerOptions.Loop && after == SimState::FINISHED))
+                {
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+
+            std::signal(SIGINT, prevInt);
+            std::signal(SIGTERM, prevTerm);
+
+            const SimState finalState = player->GetState();
+            const double finalTime = player->GetTime();
+            const uint64_t finalSteps = player->GetStepCount();
+            const std::string failure = player->GetFailure();
+            const std::vector<OutputStatus> outputs = player->GetOutputStatuses();
+            // Explicitly stop before reporting/exiting so File, Socket, MQTT and ROS 2 sinks flush and disconnect cleanly.
+            player->Stop();
+
+            std::cout << "msim-runtime finished: " << info.Name
+                      << " state=" << getSimStateName(finalState)
+                      << " time=" << formatDouble(finalTime) << "s"
+                      << " steps=" << finalSteps << "\n";
+            for(const OutputStatus& out : outputs)
+            {
+                std::cout << "  output '" << out.Name << "' (" << getBlockKindName(out.Kind)
+                          << "): sent=" << out.Sent
+                          << " bytes=" << out.Bytes
+                          << " dropped=" << out.Dropped << "\n";
+            }
+            std::cout.flush();
+
+            if(finalState == SimState::FAILED)
+            {
+                std::cerr << "msim-runtime: " << failure << std::endl;
+                return ExitRunFailed;
+            }
+            return ExitOk;
+        }
+
+        // The frames: with a window until it is closed (or for --frames N frames), headless for N frames,
+        // or headless real-time console runner when visualization is disabled.
+        int32_t play(const RuntimeOptions& options, const std::shared_ptr<PackReader>& pack, std::chrono::steady_clock::time_point programStart, double packOpenMilliseconds)
+        {
+            PackInfo preInfo;
+            PackError kind = PackError::NONE;
+            std::string error;
+            if(!readPackInfo(*pack, preInfo, kind, error))
+            {
+                std::cerr << "msim-runtime: " << error << std::endl;
+                return getPackExitStatus(kind);
+            }
+            const bool effectiveVisualization = options.Window || (!options.NoWindow && preInfo.Visualization);
+            if(!options.Headless && !effectiveVisualization)
+            {
+                return runHeadlessRealtime(options, pack, preInfo);
+            }
+
+            PlayerOptions playerOptions;
+            playerOptions.Paused = options.Paused || preInfo.StartPaused;
+            playerOptions.Speed = options.HasSpeed ? options.Speed : preInfo.Speed;
+            playerOptions.Loop = options.Loop || (!options.NoLoop && preInfo.Loop);
+            playerOptions.Infinite = options.Infinite || (!options.NoInfinite && preInfo.Infinite);
+            playerOptions.Record = options.Record || (!options.NoRecord && preInfo.Record);
+            playerOptions.AllowExternalOutputs = options.AllowExternalOutputs || (!options.NoExternalOutputs && preInfo.AllowExternalOutputs);
             std::chrono::steady_clock::time_point stage = std::chrono::steady_clock::now();
             // Declared before the application: the layer draws the player's scene until the application is gone.
             const std::unique_ptr<RuntimePlayer> player = RuntimePlayer::Create(pack, playerOptions, kind, error);
@@ -514,10 +641,11 @@ damaged; 6 the pack has a newer format version; 7 the file given is not a pack; 
             desc.Headless = options.Headless;
             desc.Width = options.Width != 0 ? options.Width : info.Width;
             desc.Height = options.Height != 0 ? options.Height : info.Height;
+            desc.Fullscreen = !options.Headless && (options.Fullscreen || info.Fullscreen);
             desc.EnableValidation = options.Validation;
             // the graphics quality: the command line's preset, else the pack's
             const RenderQuality quality = getQualityPreset(options.HasQuality ? options.Quality : info.Quality);
-            desc.VSync = quality.VSync;
+            desc.VSync = quality.VSync && info.VSync && !options.NoVsync;
             stage = std::chrono::steady_clock::now();
             const std::unique_ptr<Application> application = Application::Create(desc);
             if(application == nullptr)
@@ -540,6 +668,8 @@ damaged; 6 the pack has a newer format version; 7 the file given is not a pack; 
 
             PlayerLayerOptions layerOptions;
             layerOptions.Hud = options.Hud || (!options.NoHud && info.Hud);
+            layerOptions.Controls = options.Controls || (!options.NoControls && info.Controls);
+            layerOptions.AllowCameraControl = info.AllowCameraControl;
             layerOptions.UseCamera = options.HasCamera;
             layerOptions.Camera = options.Camera;
             layerOptions.Mechanism = options.HasMechanism ? options.Mechanism : info.Mechanism;
@@ -686,6 +816,7 @@ damaged; 6 the pack has a newer format version; 7 the file given is not a pack; 
 
     bool parseRuntimeOptions(const std::vector<std::string>& arguments, RuntimeOptions& options, std::string& message)
     {
+        options = RuntimeOptions();
         std::string speed;
         std::string verifySeconds;
         std::string camera;
@@ -703,8 +834,20 @@ damaged; 6 the pack has a newer format version; 7 the file given is not a pack; 
         parser.AddUint("height", "PIXELS", "height of the window or of the offscreen frame (default: the pack's)", options.Height);
         parser.AddFlag("hud", "show the status window at start", options.Hud);
         parser.AddFlag("no-hud", "do not show the status window at start", options.NoHud);
+        parser.AddFlag("window", "open a 3D visualization window (overrides a pack exported without visualization)", options.Window);
+        parser.AddFlag("no-window", "run headless in real time without creating a window or graphics device", options.NoWindow);
+        parser.AddFlag("controls", "show the interactive bottom playback controls bar", options.Controls);
+        parser.AddFlag("no-controls", "hide the interactive bottom playback controls bar", options.NoControls);
+        parser.AddFlag("loop", "automatically restart the simulation when it reaches end_time (always off with --verify)", options.Loop);
+        parser.AddFlag("no-loop", "stop at end_time instead of looping", options.NoLoop);
+        parser.AddFlag("infinite", "run continuously without stopping at end_time (always off with --verify)", options.Infinite);
+        parser.AddFlag("no-infinite", "stop at end_time even if the pack was exported in infinite mode", options.NoInfinite);
+        parser.AddFlag("record", "record frames and contact events (always on with --verify)", options.Record);
+        parser.AddFlag("no-record", "disable recording for O(1) memory while physics, blocks and external outputs keep running", options.NoRecord);
+        parser.AddFlag("fullscreen", "open borderless fullscreen on the primary monitor", options.Fullscreen);
+        parser.AddFlag("no-vsync", "disable vertical sync", options.NoVsync);
         parser.AddFlag("paused", "start paused", options.Paused);
-        parser.AddString("speed", "X", "simulated seconds per second at start (default 1)", speed);
+        parser.AddString("speed", "X", "simulated seconds per second at start (default: the pack's)", speed);
         parser.AddUint("steps", "N", "headless: take N steps before the first frame and stay paused", options.Steps);
         parser.AddString("camera", "NUMBERS", "look through the free camera: yaw,pitch,distance,tx,ty,tz[,fov][,orthographic|perspective] (the numbers and the projection of the editor's view.get)", camera);
         parser.AddString("mechanism", "MODE", "draw the mechanism: meshes (body meshes + fallback shapes), shapes (simplified lit bars, joints, coils), wires (links and glyphs), both, off, or auto - meshes if a body has no mesh (default: the pack's; on is wires)", mechanism);
@@ -714,6 +857,8 @@ damaged; 6 the pack has a newer format version; 7 the file given is not a pack; 
         parser.AddFlag("licenses", "print the notices of the third-party code in this program and exit", options.Licenses);
         parser.AddFlag("validation", "ask for Vulkan validation; the exit status is 1 if it reports anything", options.Validation);
         parser.AddString("stats", "FILE", "headless: write timings (pack, scene, device, first frame, frame times) as JSON", options.Stats);
+        parser.AddFlag("allow-external-outputs", "allow external signal output blocks to write outside the pack (off by default unless enabled in pack, always off with --verify)", options.AllowExternalOutputs);
+        parser.AddFlag("no-external-outputs", "disable external signal output blocks even if enabled in the pack", options.NoExternalOutputs);
         parser.AddFlag("version", "print the version and exit", options.ShowVersion);
         parser.AddFlag("help", "print this text and exit", options.ShowHelp);
 
@@ -754,6 +899,36 @@ damaged; 6 the pack has a newer format version; 7 the file given is not a pack; 
         if(options.Hud && options.NoHud)
         {
             message = "--hud and --no-hud exclude each other";
+            return false;
+        }
+        if(options.Window && options.NoWindow)
+        {
+            message = "--window and --no-window exclude each other";
+            return false;
+        }
+        if(options.Controls && options.NoControls)
+        {
+            message = "--controls and --no-controls exclude each other";
+            return false;
+        }
+        if(options.Loop && options.NoLoop)
+        {
+            message = "--loop and --no-loop exclude each other";
+            return false;
+        }
+        if(options.Infinite && options.NoInfinite)
+        {
+            message = "--infinite and --no-infinite exclude each other";
+            return false;
+        }
+        if(options.Record && options.NoRecord)
+        {
+            message = "--record and --no-record exclude each other";
+            return false;
+        }
+        if(options.AllowExternalOutputs && options.NoExternalOutputs)
+        {
+            message = "--allow-external-outputs and --no-external-outputs exclude each other";
             return false;
         }
         const uint32_t modes = (options.Verify ? 1u : 0u) + (options.Info ? 1u : 0u) + (options.Licenses ? 1u : 0u);
@@ -816,10 +991,14 @@ damaged; 6 the pack has a newer format version; 7 the file given is not a pack; 
             message = "--width and --height must be between " + std::to_string(MinSize) + " and " + std::to_string(MaxSize);
             return false;
         }
-        if(!speed.empty() && (!parseNumber(speed, options.Speed) || options.Speed < MinSimSpeed || options.Speed > MaxSimSpeed))
+        if(!speed.empty())
         {
-            message = "--speed must be a number between " + formatDouble(MinSimSpeed) + " and " + formatDouble(MaxSimSpeed);
-            return false;
+            if(!parseNumber(speed, options.Speed) || options.Speed < MinSimSpeed || options.Speed > MaxSimSpeed)
+            {
+                message = "--speed must be a number between " + formatDouble(MinSimSpeed) + " and " + formatDouble(MaxSimSpeed);
+                return false;
+            }
+            options.HasSpeed = true;
         }
         if(!camera.empty())
         {

@@ -3,10 +3,12 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <filesystem>
 #include <format>
 #include <limits>
 
 #include "mse/analysis/signals.h"
+#include "mse/core/filesource.h"
 #include "mse/core/log.h"
 #include "mse/scene/blockrules.h"
 #include "mse/sim/bindings.h"
@@ -24,11 +26,90 @@ namespace mse
         {
             return u < lower ? lower : (u > upper ? upper : u);
         }
+
+        std::FILE* openBinaryOutputFile(const std::filesystem::path& path, bool append)
+        {
+#ifdef _WIN32
+            return _wfopen(path.c_str(), append ? L"ab" : L"wb");
+#else
+            return std::fopen(path.c_str(), append ? "ab" : "wb");
+#endif
+        }
     }
 
-    BlockRun::BlockRun(std::shared_ptr<BlockScriptEvaluator> scriptEvaluator)
-        : mScriptEvaluator(std::move(scriptEvaluator))
+    void ScopeRing::Reserve(Uuid blockId, uint32_t width)
     {
+        BlockId = blockId;
+        Width = width;
+        Head = 0;
+        Count = 0;
+        WriteCount = 0;
+        Times.assign(Capacity, 0.0);
+        Values.assign(static_cast<uint64_t>(Capacity) * width, 0.0);
+    }
+
+    void ScopeRing::Clear()
+    {
+        Head = 0;
+        Count = 0;
+        WriteCount++;
+    }
+
+    void ScopeRing::Push(double time, std::span<const double> values)
+    {
+        if(Width == 0 || Times.size() < Capacity)
+        {
+            return;
+        }
+        Times[Head] = time;
+        const uint64_t row = static_cast<uint64_t>(Head) * Width;
+        const uint32_t n = std::min<uint32_t>(Width, static_cast<uint32_t>(values.size()));
+        for(uint32_t i = 0; i < n; ++i)
+        {
+            Values[row + i] = values[i];
+        }
+        for(uint32_t i = n; i < Width; ++i)
+        {
+            Values[row + i] = NaN;
+        }
+        Head = (Head + 1u) % Capacity;
+        if(Count < Capacity)
+        {
+            Count++;
+        }
+        WriteCount++;
+    }
+
+    void ScopeRing::CopyOrdered(std::vector<double>& outTimes, std::vector<double>& outValues) const
+    {
+        outTimes.resize(Count);
+        outValues.resize(static_cast<uint64_t>(Count) * Width);
+        if(Count == 0 || Width == 0)
+        {
+            return;
+        }
+        const uint32_t oldest = (Count < Capacity) ? 0u : Head;
+        for(uint32_t i = 0; i < Count; ++i)
+        {
+            const uint32_t slot = (oldest + i) % Capacity;
+            outTimes[i] = Times[slot];
+            const uint64_t srcRow = static_cast<uint64_t>(slot) * Width;
+            const uint64_t dstRow = static_cast<uint64_t>(i) * Width;
+            for(uint32_t w = 0; w < Width; ++w)
+            {
+                outValues[dstRow + w] = Values[srcRow + w];
+            }
+        }
+    }
+
+    BlockRun::BlockRun(std::shared_ptr<BlockScriptEvaluator> scriptEvaluator, BlockOutputOptions outputOptions)
+        : mOutputOptions(std::move(outputOptions)), mScriptEvaluator(std::move(scriptEvaluator))
+    {
+    }
+
+    BlockRun::~BlockRun()
+    {
+        CloseOutputs();
     }
 
     bool BlockRun::OnPrepare(const Scene& scene, const SimModelInfo& info, std::vector<SimBlockInfo>& blocks, ModelReport& report)
@@ -125,11 +206,100 @@ namespace mse
         mWrenches.assign(2 * mPlan.ActuatedBodies.size(), Vec3(0.0));
         mAppliedWrenches.assign(2 * mPlan.ActuatedBodies.size(), Vec3(0.0));
         mApplied.assign(mPlan.ActuatedBodies.size(), 0);
+        // Pre-allocate scratch buffers and telemetry slots for all external output blocks (0 bytes if none exist).
+        mOutputStates.clear();
+        mOutputStatuses.clear();
+        mOutputStates.reserve(mPlan.ExternalOutputs.size());
+        mOutputStatuses.reserve(mPlan.ExternalOutputs.size());
+        for(const uint32_t blockIdx : mPlan.ExternalOutputs)
+        {
+            const PlannedBlock& block = mPlan.Blocks[blockIdx];
+            uint32_t channels = 0;
+            for(const uint32_t w : block.InputWidths)
+            {
+                channels += w;
+            }
+            OutputRuntimeState state;
+            state.BlockIndex = blockIdx;
+            state.Values.assign(channels, 0.0);
+            const uint64_t reserveBytes = std::max<uint64_t>(4096u, static_cast<uint64_t>(channels) * 128u + 256u);
+            state.TextBuf.reserve(reserveBytes);
+            state.PacketBuf.reserve(reserveBytes);
+            state.WireBuf.reserve(reserveBytes + 512u);
+            if(block.Kind == BlockKind::SOCKET_OUTPUT)
+            {
+                state.EffectivePort = static_cast<uint16_t>(block.Port == 0 ? 9000 : block.Port);
+                decodeEscapeDelimiter(block.Delimiter, state.DecodedDelimiter);
+            }
+            else if(block.Kind == BlockKind::MQTT_OUTPUT)
+            {
+                state.EffectivePort = static_cast<uint16_t>(block.Port == 0 ? 1883 : block.Port);
+            }
+            else if(block.Kind == BlockKind::ROS2_OUTPUT)
+            {
+                state.EffectivePort = static_cast<uint16_t>(block.Port == 0 ? 9090 : block.Port);
+                normalizeRos2Topic(block.Topic, state.NormalizedTopic);
+            }
+            mOutputStates.push_back(std::move(state));
+
+            OutputStatus status;
+            status.Name = block.Name;
+            status.Kind = block.Kind;
+            status.Enabled = mOutputOptions.EnableExternalOutputs;
+            status.Connected = false;
+            if(block.Kind == BlockKind::SOCKET_OUTPUT)
+            {
+                const uint16_t port = static_cast<uint16_t>(block.Port == 0 ? 9000 : block.Port);
+                status.Target = std::string(block.SocketProto == SocketProtocol::TCP_CLIENT ? "tcp://" : "udp://") + block.Host + ":" + std::to_string(port);
+            }
+            else if(block.Kind == BlockKind::MQTT_OUTPUT)
+            {
+                const uint16_t port = static_cast<uint16_t>(block.Port == 0 ? 1883 : block.Port);
+                status.Target = "mqtt://" + block.Host + ":" + std::to_string(port) + "/" + block.Topic + (block.Retain ? "?retain=1" : "");
+            }
+            else if(block.Kind == BlockKind::ROS2_OUTPUT)
+            {
+                const uint16_t port = static_cast<uint16_t>(block.Port == 0 ? 9090 : block.Port);
+                status.Target = std::string(block.Ros2Proto == Ros2Transport::ROSBRIDGE ? "ws://" : "udp://") + block.Host + ":" + std::to_string(port) + mOutputStates.back().NormalizedTopic;
+                status.FormatLabel = std::string(ros2TypeName(block.Ros2MsgType));
+            }
+            else
+            {
+                status.Target = block.FilePath;
+            }
+            status.Format = block.OutputFormat;
+            status.Channels = channels;
+            mOutputStatuses.push_back(std::move(status));
+        }
+        // Pre-allocate zero-alloc live ScopeRing buffers for all BlockKind::SCOPE blocks.
+        mScopeRings.clear();
+        mScopeBlockIndices.clear();
+        uint32_t maxScopeWidth = 0;
+        for(uint32_t i = 0; i < mPlan.Blocks.size(); ++i)
+        {
+            const PlannedBlock& block = mPlan.Blocks[i];
+            if(block.Kind != BlockKind::SCOPE)
+            {
+                continue;
+            }
+            uint32_t totalW = 0;
+            for(const uint32_t w : block.InputWidths)
+            {
+                totalW += w;
+            }
+            ScopeRing ring;
+            ring.Reserve(block.Id, totalW);
+            mScopeRings.push_back(std::move(ring));
+            mScopeBlockIndices.push_back(i);
+            maxScopeWidth = std::max(maxScopeWidth, totalW);
+        }
+        mScopeScratch.assign(maxScopeWidth, 0.0);
         return true;
     }
 
     bool BlockRun::OnRunBegin(SimRunner& runner, std::string& error)
     {
+        CloseOutputs();
         for(uint32_t i = 0; i < mPlan.Blocks.size(); ++i)
         {
             const PlannedBlock& block = mPlan.Blocks[i];
@@ -155,6 +325,10 @@ namespace mse
             mWarned[i] = 0;
         }
         mPasses = 0;
+        for(ScopeRing& ring : mScopeRings)
+        {
+            ring.Clear();
+        }
         //the model starts without a block force (SimModel::Begin)
         std::fill(mApplied.begin(), mApplied.end(), static_cast<uint8_t>(0));
         if(mHasScriptBlocks && mScriptEvaluator != nullptr)
@@ -164,11 +338,20 @@ namespace mse
                 return false;
             }
         }
+        if(!InitOutputs(error))
+        {
+            CloseOutputs();
+            return false;
+        }
         if(!Pass(runner, true, error))
         {
             return false;
         }
-        return Actuate(runner, error);
+        if(!Actuate(runner, error))
+        {
+            return false;
+        }
+        return EmitOutputs(runner, true, error);
     }
 
     bool BlockRun::OnStep(SimRunner& runner, std::string& error)
@@ -177,7 +360,11 @@ namespace mse
         {
             return false;
         }
-        return Actuate(runner, error);
+        if(!Actuate(runner, error))
+        {
+            return false;
+        }
+        return EmitOutputs(runner, false, error);
     }
 
     bool BlockRun::OnFrame(SimRunner&, double, std::string&)
@@ -185,8 +372,14 @@ namespace mse
         return true;
     }
 
+    void BlockRun::OnRunFinish(SimRunner&)
+    {
+        CloseOutputs();
+    }
+
     void BlockRun::OnRunEnd(SimRunner&)
     {
+        CloseOutputs();
         if(mHasScriptBlocks && mScriptEvaluator != nullptr)
         {
             mScriptEvaluator->End();
@@ -206,6 +399,23 @@ namespace mse
     uint64_t BlockRun::GetPassCount() const
     {
         return mPasses;
+    }
+
+    const std::vector<OutputStatus>& BlockRun::GetOutputStatuses() const
+    {
+        return mOutputStatuses;
+    }
+
+    const ScopeRing* BlockRun::FindScopeRing(Uuid blockId) const
+    {
+        for(const ScopeRing& ring : mScopeRings)
+        {
+            if(ring.BlockId == blockId)
+            {
+                return &ring;
+            }
+        }
+        return nullptr;
     }
 
     bool BlockRun::Pass(SimRunner& runner, bool start, std::string& error)
@@ -620,6 +830,10 @@ namespace mse
                 case BlockKind::SCOPE:
                 case BlockKind::ACTUATOR:
                 case BlockKind::SCRIPT:
+                case BlockKind::FILE_OUTPUT:
+                case BlockKind::SOCKET_OUTPUT:
+                case BlockKind::MQTT_OUTPUT:
+                case BlockKind::ROS2_OUTPUT:
                     break;
                 }
                 out[e] = y;
@@ -682,6 +896,24 @@ namespace mse
             values[mFirstValue + v] = mOutputs[v];
         }
         runner.SetBlockValuesWritten();
+        // Push latest scope input values into pre-allocated live ScopeRing buffers (0 heap allocations).
+        for(uint32_t s = 0; s < mScopeRings.size(); ++s)
+        {
+            ScopeRing& ring = mScopeRings[s];
+            const PlannedBlock& block = mPlan.Blocks[mScopeBlockIndices[s]];
+            uint32_t dst = 0;
+            for(uint32_t k = 0; k < block.Inputs.size(); ++k)
+            {
+                const uint32_t w = block.InputWidths[k];
+                const uint32_t base = block.InputValues[k];
+                const uint32_t stride = block.InputSteps[k];
+                for(uint32_t e = 0; e < w && dst < ring.Width; ++e)
+                {
+                    mScopeScratch[dst++] = mOutputs[base + e * stride];
+                }
+            }
+            ring.Push(t, std::span<const double>(mScopeScratch.data(), ring.Width));
+        }
         mPasses++;
         return true;
     }
@@ -785,11 +1017,560 @@ namespace mse
         return true;
     }
 
-    void addBlockRun(const Scene& scene, SimStartOptions& options, std::shared_ptr<BlockScriptEvaluator> scriptEvaluator)
+    bool BlockRun::InitOutputs(std::string& error)
     {
-        if(hasBlocks(scene))
+        for(uint32_t o = 0; o < mOutputStates.size(); ++o)
         {
-            options.Hooks.push_back(std::make_shared<BlockRun>(std::move(scriptEvaluator)));
+            OutputRuntimeState& state = mOutputStates[o];
+            OutputStatus& status = mOutputStatuses[o];
+            const PlannedBlock& block = mPlan.Blocks[state.BlockIndex];
+            state.File = nullptr;
+            state.LastEmitTime = 0.0;
+            state.HasEmitted = false;
+            state.Warned = false;
+            status.Enabled = mOutputOptions.EnableExternalOutputs;
+            status.Connected = false;
+            status.Sent = 0;
+            status.Bytes = 0;
+            status.Dropped = 0;
+            status.LastError.clear();
+
+            if(block.Kind == BlockKind::SOCKET_OUTPUT)
+            {
+                status.Target = std::string(block.SocketProto == SocketProtocol::TCP_CLIENT ? "tcp://" : "udp://") + block.Host + ":" + std::to_string(state.EffectivePort);
+                if(block.Host.empty())
+                {
+                    if(mOutputOptions.EnableExternalOutputs)
+                    {
+                        status.LastError = "host is empty";
+                        if(block.OnError == BlockIoErrorPolicy::FAIL_RUN)
+                        {
+                            error = std::format("socket_output '{}': host is empty", block.Name);
+                            return false;
+                        }
+                        state.Warned = true;
+                        logWarn("sim", "socket_output '{}': host is empty; no packets will be sent", block.Name);
+                    }
+                    continue;
+                }
+                if(!mOutputOptions.EnableExternalOutputs)
+                {
+                    continue;
+                }
+                std::string sockErr;
+                bool ok = false;
+                if(block.SocketProto == SocketProtocol::UDP)
+                {
+                    ok = state.Socket.OpenUdp(block.Host, state.EffectivePort, sockErr);
+                }
+                else
+                {
+                    const uint32_t timeoutMs = block.OnError == BlockIoErrorPolicy::FAIL_RUN ? 500u : 25u;
+                    ok = state.Socket.ConnectTcp(block.Host, state.EffectivePort, timeoutMs, sockErr);
+                }
+                if(!ok)
+                {
+                    status.LastError = sockErr;
+                    if(block.OnError == BlockIoErrorPolicy::FAIL_RUN)
+                    {
+                        error = std::format("socket_output '{}': {}", block.Name, sockErr);
+                        return false;
+                    }
+                    state.Warned = true;
+                    logWarn("sim", "socket_output '{}': {}; samples will be dropped", block.Name, sockErr);
+                    continue;
+                }
+                status.Connected = true;
+                continue;
+            }
+            if(block.Kind == BlockKind::MQTT_OUTPUT)
+            {
+                state.DryRunPacketId = 1u;
+                status.Target = "mqtt://" + block.Host + ":" + std::to_string(state.EffectivePort) + "/" + block.Topic + (block.Retain ? "?retain=1" : "");
+                if(block.Host.empty() || block.Topic.empty())
+                {
+                    const char* reason = block.Host.empty() ? "host is empty" : "topic is empty";
+                    if(mOutputOptions.EnableExternalOutputs)
+                    {
+                        status.LastError = reason;
+                        if(block.OnError == BlockIoErrorPolicy::FAIL_RUN)
+                        {
+                            error = std::format("mqtt_output '{}': {}", block.Name, reason);
+                            return false;
+                        }
+                        state.Warned = true;
+                        logWarn("sim", "mqtt_output '{}': {}; no messages will be published", block.Name, reason);
+                    }
+                    continue;
+                }
+                if(!mOutputOptions.EnableExternalOutputs)
+                {
+                    // Dry-run mode: encode CONNECT packet in scratch buffer so wire bytes reflect client_id/username/password hermetically.
+                    if(encodeMqttConnect(block.ClientId, block.Username, block.Password, 60u, state.WireBuf))
+                    {
+                        status.Bytes += state.WireBuf.size();
+                    }
+                    continue;
+                }
+                std::string mqttErr;
+                uint64_t connectBytes = 0;
+                const uint32_t timeoutMs = block.OnError == BlockIoErrorPolicy::FAIL_RUN ? 500u : 25u;
+                if(!state.Mqtt.Connect(block.Host, state.EffectivePort, block.ClientId, block.Username, block.Password, 60u, timeoutMs, state.WireBuf, connectBytes, mqttErr))
+                {
+                    status.LastError = mqttErr;
+                    if(block.OnError == BlockIoErrorPolicy::FAIL_RUN)
+                    {
+                        error = std::format("mqtt_output '{}': {}", block.Name, mqttErr);
+                        return false;
+                    }
+                    state.Warned = true;
+                    logWarn("sim", "mqtt_output '{}': {}; samples will be dropped", block.Name, mqttErr);
+                    continue;
+                }
+                status.Connected = true;
+                status.Bytes += connectBytes;
+                continue;
+            }
+            if(block.Kind == BlockKind::ROS2_OUTPUT)
+            {
+                status.Target = std::string(block.Ros2Proto == Ros2Transport::ROSBRIDGE ? "ws://" : "udp://") + block.Host + ":" + std::to_string(state.EffectivePort) + state.NormalizedTopic;
+                status.FormatLabel = std::string(ros2TypeName(block.Ros2MsgType));
+                if(block.Host.empty() || state.NormalizedTopic.empty())
+                {
+                    const char* reason = block.Host.empty() ? "host is empty" : "topic is empty";
+                    if(mOutputOptions.EnableExternalOutputs)
+                    {
+                        status.LastError = reason;
+                        if(block.OnError == BlockIoErrorPolicy::FAIL_RUN)
+                        {
+                            error = std::format("ros2_output '{}': {}", block.Name, reason);
+                            return false;
+                        }
+                        state.Warned = true;
+                        logWarn("sim", "ros2_output '{}': {}; no ROS 2 messages will be published", block.Name, reason);
+                    }
+                    continue;
+                }
+                if(!mOutputOptions.EnableExternalOutputs)
+                {
+                    if(block.Ros2Proto == Ros2Transport::ROSBRIDGE)
+                    {
+                        formatRosbridgeAdvertise(state.NormalizedTopic, block.Ros2MsgType, state.TextBuf);
+                        const std::span<const uint8_t> advBytes(reinterpret_cast<const uint8_t*>(state.TextBuf.data()), state.TextBuf.size());
+                        encodeWebSocketFrame(WsOpcodeText, advBytes, 0x13572468u, state.WireBuf);
+                        status.Bytes += state.WireBuf.size();
+                    }
+                    continue;
+                }
+                std::string rosErr;
+                uint64_t connectBytes = 0;
+                bool ok = false;
+                if(block.Ros2Proto == Ros2Transport::ROSBRIDGE)
+                {
+                    const uint32_t timeoutMs = block.OnError == BlockIoErrorPolicy::FAIL_RUN ? 500u : 25u;
+                    ok = state.Ros2.ConnectRosbridge(block.Host, state.EffectivePort, state.NormalizedTopic, block.Ros2MsgType, timeoutMs, state.TextBuf, state.WireBuf, connectBytes, rosErr);
+                }
+                else
+                {
+                    ok = state.Ros2.OpenUdp(block.Host, state.EffectivePort, rosErr);
+                }
+                if(!ok)
+                {
+                    status.LastError = rosErr;
+                    if(block.OnError == BlockIoErrorPolicy::FAIL_RUN)
+                    {
+                        error = std::format("ros2_output '{}': {}", block.Name, rosErr);
+                        return false;
+                    }
+                    state.Warned = true;
+                    logWarn("sim", "ros2_output '{}': {}; samples will be dropped", block.Name, rosErr);
+                    continue;
+                }
+                status.Connected = true;
+                status.Bytes += connectBytes;
+                continue;
+            }
+            status.Target = block.FilePath;
+            if(block.Kind != BlockKind::FILE_OUTPUT)
+            {
+                continue;
+            }
+            const bool csvLike = block.OutputFormat == BlockOutputFormat::CSV || block.OutputFormat == BlockOutputFormat::TSV;
+            const char delimiter = block.OutputFormat == BlockOutputFormat::TSV ? '\t' : ',';
+            if(block.FilePath.empty())
+            {
+                if(mOutputOptions.EnableExternalOutputs)
+                {
+                    status.LastError = "file_path is empty";
+                    if(block.OnError == BlockIoErrorPolicy::FAIL_RUN)
+                    {
+                        error = std::format("file_output '{}': file_path is empty", block.Name);
+                        return false;
+                    }
+                    state.Warned = true;
+                    logWarn("sim", "file_output '{}': file_path is empty; no file will be written", block.Name);
+                }
+                continue;
+            }
+            const std::filesystem::path rawPath(block.FilePath);
+            const std::filesystem::path resolved = rawPath.is_absolute() || mOutputOptions.BaseDirectory.empty() ? rawPath : (mOutputOptions.BaseDirectory / rawPath);
+            if(!mOutputOptions.EnableExternalOutputs)
+            {
+                // Dry-run mode: never touch disk, still format header so telemetry reflects wire bytes.
+                if(csvLike && block.WriteHeader)
+                {
+                    formatCsvHeader(block.OutputChannels, block.IncludeTime, delimiter, state.TextBuf);
+                    status.Bytes += state.TextBuf.size();
+                }
+                continue;
+            }
+            if(!mOutputOptions.SandboxDirectory.empty() && !isPathInside(resolved, mOutputOptions.SandboxDirectory))
+            {
+                status.LastError = "path escapes sandbox directory";
+                error = std::format("file_output '{}': '{}' lies outside the sandbox directory", block.Name, block.FilePath);
+                return false;
+            }
+            std::error_code ec;
+            if(!resolved.parent_path().empty())
+            {
+                std::filesystem::create_directories(resolved.parent_path(), ec);
+                if(ec)
+                {
+                    status.LastError = "cannot create parent directory";
+                    if(block.OnError == BlockIoErrorPolicy::FAIL_RUN)
+                    {
+                        error = std::format("file_output '{}': cannot create parent directory for '{}': {}", block.Name, block.FilePath, ec.message());
+                        return false;
+                    }
+                    state.Warned = true;
+                    logWarn("sim", "file_output '{}': cannot create parent directory for '{}': {}", block.Name, block.FilePath, ec.message());
+                    continue;
+                }
+            }
+            bool writeHeader = csvLike && block.WriteHeader;
+            if(writeHeader && block.FileAppend)
+            {
+                std::error_code sizeEc;
+                if(std::filesystem::exists(resolved, sizeEc) && !sizeEc)
+                {
+                    const uint64_t existingSize = std::filesystem::file_size(resolved, sizeEc);
+                    if(!sizeEc && existingSize > 0)
+                    {
+                        writeHeader = false;
+                    }
+                }
+            }
+            state.File = openBinaryOutputFile(resolved, block.FileAppend);
+            if(state.File == nullptr)
+            {
+                status.LastError = "cannot open file for writing";
+                if(block.OnError == BlockIoErrorPolicy::FAIL_RUN)
+                {
+                    error = std::format("file_output '{}': cannot open '{}' for writing", block.Name, block.FilePath);
+                    return false;
+                }
+                state.Warned = true;
+                logWarn("sim", "file_output '{}': cannot open '{}' for writing; samples will be dropped", block.Name, block.FilePath);
+                continue;
+            }
+            status.Connected = true;
+            if(writeHeader)
+            {
+                formatCsvHeader(block.OutputChannels, block.IncludeTime, delimiter, state.TextBuf);
+                const size_t written = std::fwrite(state.TextBuf.data(), 1, state.TextBuf.size(), state.File);
+                if(written != state.TextBuf.size() || (block.FlushEachStep && std::fflush(state.File) != 0))
+                {
+                    status.Connected = false;
+                    status.LastError = "failed to write header";
+                    std::fclose(state.File);
+                    state.File = nullptr;
+                    if(block.OnError == BlockIoErrorPolicy::FAIL_RUN)
+                    {
+                        error = std::format("file_output '{}': failed to write header to '{}'", block.Name, block.FilePath);
+                        return false;
+                    }
+                    state.Warned = true;
+                    logWarn("sim", "file_output '{}': failed to write header to '{}'; samples will be dropped", block.Name, block.FilePath);
+                    continue;
+                }
+                status.Bytes += state.TextBuf.size();
+            }
         }
+        return true;
+    }
+
+    bool BlockRun::EmitOutputs(SimRunner& runner, bool start, std::string& error)
+    {
+        if(mOutputStates.empty())
+        {
+            return true;
+        }
+        const SimModel& model = *runner.GetModel();
+        const double t = model.GetTime();
+        const uint64_t step = model.GetStepCount();
+        for(uint32_t o = 0; o < mOutputStates.size(); ++o)
+        {
+            OutputRuntimeState& state = mOutputStates[o];
+            OutputStatus& status = mOutputStatuses[o];
+            const PlannedBlock& block = mPlan.Blocks[state.BlockIndex];
+            if(!start && state.HasEmitted && block.OutputInterval > 0.0 && (t - state.LastEmitTime) < block.OutputInterval - 1e-12)
+            {
+                continue;
+            }
+            uint32_t dst = 0;
+            for(uint32_t k = 0; k < block.Inputs.size(); ++k)
+            {
+                const uint32_t w = block.InputWidths[k];
+                const uint32_t base = block.InputValues[k];
+                const uint32_t stride = block.InputSteps[k];
+                for(uint32_t e = 0; e < w && dst < state.Values.size(); ++e)
+                {
+                    state.Values[dst++] = mOutputs[base + e * stride];
+                }
+            }
+            if(block.Kind == BlockKind::ROS2_OUTPUT)
+            {
+                state.LastEmitTime = t;
+                state.HasEmitted = true;
+                if(!mOutputOptions.EnableExternalOutputs || !state.Ros2.IsConnected())
+                {
+                    if(block.Ros2Proto == Ros2Transport::ROSBRIDGE)
+                    {
+                        formatRosbridgePublish(state.NormalizedTopic, block.Ros2MsgType, t, block.FrameId, block.OutputChannels, state.Values, state.TextBuf);
+                        const std::span<const uint8_t> pubBytes(reinterpret_cast<const uint8_t*>(state.TextBuf.data()), state.TextBuf.size());
+                        encodeWebSocketFrame(WsOpcodeText, pubBytes, 0x24681357u, state.WireBuf);
+                        status.Bytes += state.WireBuf.size();
+                    }
+                    else
+                    {
+                        formatRos2UdpEnvelope(state.NormalizedTopic, block.Ros2MsgType, t, block.FrameId, block.OutputChannels, state.Values, state.TextBuf);
+                        status.Bytes += state.TextBuf.size();
+                    }
+                    status.Dropped++;
+                    continue;
+                }
+                uint64_t txBytes = 0;
+                std::string pubErr;
+                const bool ok = state.Ros2.Publish(state.NormalizedTopic, block.Ros2MsgType, t, block.FrameId, block.OutputChannels, state.Values, state.TextBuf, state.WireBuf, txBytes, pubErr);
+                status.Bytes += txBytes;
+                if(!ok)
+                {
+                    status.Dropped++;
+                    if(block.Ros2Proto == Ros2Transport::ROSBRIDGE)
+                    {
+                        status.Connected = false;
+                    }
+                    if(block.OnError == BlockIoErrorPolicy::FAIL_RUN)
+                    {
+                        status.LastError = pubErr;
+                        error = std::format("ros2_output '{}': {}", block.Name, pubErr);
+                        CloseOutputs();
+                        return false;
+                    }
+                    if(!state.Warned)
+                    {
+                        state.Warned = true;
+                        status.LastError = pubErr;
+                        logWarn("sim", "ros2_output '{}': {}; dropping further samples", block.Name, pubErr);
+                    }
+                    continue;
+                }
+                status.Sent++;
+                continue;
+            }
+            const bool binary = isBinaryOutputFormat(block.OutputFormat);
+            switch(block.OutputFormat)
+            {
+            case BlockOutputFormat::CSV:
+                formatCsvRow(t, state.Values, block.IncludeTime, ',', state.TextBuf);
+                break;
+            case BlockOutputFormat::TSV:
+                formatCsvRow(t, state.Values, block.IncludeTime, '\t', state.TextBuf);
+                break;
+            case BlockOutputFormat::JSON_OBJECT:
+                formatJsonObject(t, step, block.OutputChannels, state.Values, block.IncludeTime, state.TextBuf);
+                break;
+            case BlockOutputFormat::JSON_ARRAY:
+                formatJsonArray(t, step, state.Values, block.IncludeTime, state.TextBuf);
+                break;
+            case BlockOutputFormat::BINARY_F64:
+                formatBinaryFrame(t, step, state.Values, block.IncludeTime, false, state.PacketBuf);
+                break;
+            case BlockOutputFormat::BINARY_F32:
+                formatBinaryFrame(t, step, state.Values, block.IncludeTime, true, state.PacketBuf);
+                break;
+            }
+            if(block.Kind == BlockKind::SOCKET_OUTPUT && !binary)
+            {
+                // Replace default trailing '\n' from text formatters with configured decoded delimiter.
+                if(!state.TextBuf.empty() && state.TextBuf.back() == '\n')
+                {
+                    state.TextBuf.pop_back();
+                }
+                state.TextBuf.append(state.DecodedDelimiter);
+            }
+            else if(block.Kind == BlockKind::MQTT_OUTPUT && !binary)
+            {
+                // MQTT PUBLISH frames payloads by remaining length; omit trailing newline from text payloads.
+                if(!state.TextBuf.empty() && state.TextBuf.back() == '\n')
+                {
+                    state.TextBuf.pop_back();
+                }
+            }
+            const uint64_t payloadBytes = binary ? state.PacketBuf.size() : state.TextBuf.size();
+            state.LastEmitTime = t;
+            state.HasEmitted = true;
+
+            if(block.Kind == BlockKind::MQTT_OUTPUT)
+            {
+                const std::span<const uint8_t> payloadSpan(binary ? state.PacketBuf.data() : reinterpret_cast<const uint8_t*>(state.TextBuf.data()), payloadBytes);
+                if(!mOutputOptions.EnableExternalOutputs || !state.Mqtt.IsConnected())
+                {
+                    const uint16_t pid = block.Qos == 1 ? state.DryRunPacketId++ : static_cast<uint16_t>(0u);
+                    if(state.DryRunPacketId == 0)
+                    {
+                        state.DryRunPacketId = 1u;
+                    }
+                    if(encodeMqttPublish(block.Topic, payloadSpan, block.Qos, block.Retain, pid, state.WireBuf))
+                    {
+                        status.Bytes += state.WireBuf.size();
+                    }
+                    status.Dropped++;
+                    continue;
+                }
+                std::string pubErr;
+                const bool ok = state.Mqtt.Publish(block.Topic, payloadSpan, block.Qos, block.Retain, state.WireBuf, pubErr);
+                status.Bytes += state.WireBuf.size();
+                if(!ok)
+                {
+                    status.Dropped++;
+                    status.Connected = false;
+                    if(block.OnError == BlockIoErrorPolicy::FAIL_RUN)
+                    {
+                        status.LastError = pubErr;
+                        error = std::format("mqtt_output '{}': {}", block.Name, pubErr);
+                        CloseOutputs();
+                        return false;
+                    }
+                    if(!state.Warned)
+                    {
+                        state.Warned = true;
+                        status.LastError = pubErr;
+                        logWarn("sim", "mqtt_output '{}': {}; dropping further samples", block.Name, pubErr);
+                    }
+                    continue;
+                }
+                status.Sent++;
+                continue;
+            }
+            if(!mOutputOptions.EnableExternalOutputs)
+            {
+                status.Bytes += payloadBytes;
+                status.Dropped++;
+                continue;
+            }
+            const void* data = binary ? static_cast<const void*>(state.PacketBuf.data()) : static_cast<const void*>(state.TextBuf.data());
+            if(block.Kind == BlockKind::SOCKET_OUTPUT)
+            {
+                status.Bytes += payloadBytes;
+                if(!state.Socket.IsOpen())
+                {
+                    status.Dropped++;
+                    continue;
+                }
+                std::string sendErr;
+                const bool ok = block.SocketProto == SocketProtocol::UDP ? state.Socket.SendUdp(data, payloadBytes, sendErr) : state.Socket.SendTcpNonBlocking(data, payloadBytes, 0u, sendErr);
+                if(!ok)
+                {
+                    status.Dropped++;
+                    if(block.SocketProto == SocketProtocol::TCP_CLIENT)
+                    {
+                        state.Socket.Close();
+                        status.Connected = false;
+                    }
+                    if(block.OnError == BlockIoErrorPolicy::FAIL_RUN)
+                    {
+                        status.LastError = sendErr;
+                        error = std::format("socket_output '{}': {}", block.Name, sendErr);
+                        CloseOutputs();
+                        return false;
+                    }
+                    if(!state.Warned)
+                    {
+                        state.Warned = true;
+                        status.LastError = sendErr;
+                        logWarn("sim", "socket_output '{}': {}; dropping further samples", block.Name, sendErr);
+                    }
+                    continue;
+                }
+                status.Sent++;
+                continue;
+            }
+            if(state.File == nullptr)
+            {
+                status.Dropped++;
+                continue;
+            }
+            const size_t written = std::fwrite(data, 1, payloadBytes, state.File);
+            bool ok = written == payloadBytes;
+            if(ok && block.FlushEachStep)
+            {
+                ok = std::fflush(state.File) == 0;
+            }
+            if(!ok)
+            {
+                status.Dropped++;
+                status.Connected = false;
+                if(block.OnError == BlockIoErrorPolicy::FAIL_RUN)
+                {
+                    status.LastError = "write failed";
+                    error = std::format("file_output '{}': write failed on '{}'", block.Name, block.FilePath);
+                    CloseOutputs();
+                    return false;
+                }
+                if(!state.Warned)
+                {
+                    state.Warned = true;
+                    status.LastError = "write failed";
+                    logWarn("sim", "file_output '{}': write failed on '{}'; dropping further samples", block.Name, block.FilePath);
+                }
+                continue;
+            }
+            status.Sent++;
+            status.Bytes += payloadBytes;
+        }
+        return true;
+    }
+
+    void BlockRun::CloseOutputs()
+    {
+        for(uint32_t o = 0; o < mOutputStates.size(); ++o)
+        {
+            OutputRuntimeState& state = mOutputStates[o];
+            if(state.File != nullptr)
+            {
+                std::fflush(state.File);
+                std::fclose(state.File);
+                state.File = nullptr;
+            }
+            state.Socket.Close();
+            state.Mqtt.Disconnect();
+            state.Ros2.Disconnect(state.NormalizedTopic, state.TextBuf, state.WireBuf);
+            if(o < mOutputStatuses.size())
+            {
+                mOutputStatuses[o].Connected = false;
+            }
+        }
+    }
+
+    std::shared_ptr<BlockRun> addBlockRun(const Scene& scene, SimStartOptions& options, std::shared_ptr<BlockScriptEvaluator> scriptEvaluator, BlockOutputOptions outputOptions)
+    {
+        if(!hasBlocks(scene))
+        {
+            return nullptr;
+        }
+        std::shared_ptr<BlockRun> blockRun = std::make_shared<BlockRun>(std::move(scriptEvaluator), std::move(outputOptions));
+        options.Hooks.push_back(blockRun);
+        return blockRun;
     }
 }

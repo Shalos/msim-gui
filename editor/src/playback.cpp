@@ -98,13 +98,30 @@ namespace mse::editor
     uint32_t sampleAtTime(const SimRecording& recording, double time)
     {
         const uint32_t count = recording.GetSampleCount();
-        const double period = recording.GetSamplePeriod();
-        if(count == 0 || !(period > 0.0) || !(time > 0.0))
+        if(count == 0)
         {
             return 0;
         }
-        const double index = std::floor(time / period + 1e-9);
-        return index >= static_cast<double>(count - 1) ? count - 1 : static_cast<uint32_t>(index);
+        const double tol = 1e-9 * std::max(recording.GetSamplePeriod(), 1e-12);
+        if(time + tol < recording.GetTime(0))
+        {
+            return 0;
+        }
+        uint32_t lo = 0;
+        uint32_t hi = count;
+        while(lo < hi)
+        {
+            const uint32_t mid = lo + (hi - lo) / 2u;
+            if(recording.GetTime(mid) <= time + tol)
+            {
+                lo = mid + 1u;
+            }
+            else
+            {
+                hi = mid;
+            }
+        }
+        return lo == 0 ? 0 : lo - 1u;
     }
 
     bool parseJacobianSignal(std::string_view name, uint32_t& row, uint32_t& col)

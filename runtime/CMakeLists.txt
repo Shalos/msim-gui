@@ -68,3 +68,49 @@ add_custom_command(TARGET msim-runtime POST_BUILD
     VERBATIM
 )
 add_dependencies(msim-editor msim-runtime)
+
+# C99 / C++ Runtime SDK shared library (msim_sdk): embeds the engine & runtime behind a pure C99 ABI so external
+# C/C++ applications can link and co-simulate exported .msimpak models with zero internal engine headers.
+add_library(msim_sdk SHARED src/msim_sdk.cpp)
+target_include_directories(msim_sdk
+    PUBLIC
+        "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include/mse/runtime>"
+    PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+target_compile_definitions(msim_sdk PRIVATE MSIM_SDK_EXPORTS)
+target_link_libraries(msim_sdk PRIVATE mse_runtimelib)
+mse_set_warnings(msim_sdk)
+set_target_properties(msim_sdk PROPERTIES
+    C_VISIBILITY_PRESET hidden
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+if(UNIX AND NOT APPLE)
+    target_link_options(msim_sdk PRIVATE -Wl,--exclude-libs,ALL)
+endif()
+
+# Stage SDK headers and binary artifacts beside msim-editor so export.sdk (Commit 3) and users find them reliably.
+if(WIN32)
+    add_custom_command(TARGET msim_sdk POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:msim-editor>/sdk/include"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:msim-editor>/sdk/lib"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/include/mse/runtime/msim_sdk.h" "$<TARGET_FILE_DIR:msim-editor>/sdk/include/msim_sdk.h"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/include/mse/runtime/msim_sdk.hpp" "$<TARGET_FILE_DIR:msim-editor>/sdk/include/msim_sdk.hpp"
+        COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:msim_sdk>" "$<TARGET_FILE_DIR:msim-editor>/sdk/lib/$<TARGET_FILE_NAME:msim_sdk>"
+        COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_LINKER_FILE:msim_sdk>" "$<TARGET_FILE_DIR:msim-editor>/sdk/lib/$<TARGET_LINKER_FILE_NAME:msim_sdk>"
+        COMMENT "Staging msim_sdk headers and libraries beside msim-editor"
+        VERBATIM
+    )
+else()
+    add_custom_command(TARGET msim_sdk POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:msim-editor>/sdk/include"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:msim-editor>/sdk/lib"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/include/mse/runtime/msim_sdk.h" "$<TARGET_FILE_DIR:msim-editor>/sdk/include/msim_sdk.h"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/include/mse/runtime/msim_sdk.hpp" "$<TARGET_FILE_DIR:msim-editor>/sdk/include/msim_sdk.hpp"
+        COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:msim_sdk>" "$<TARGET_FILE_DIR:msim-editor>/sdk/lib/$<TARGET_FILE_NAME:msim_sdk>"
+        COMMENT "Staging msim_sdk headers and libraries beside msim-editor"
+        VERBATIM
+    )
+endif()
+add_dependencies(msim-editor msim_sdk)

@@ -6,6 +6,7 @@
 #include <queue>
 #include <unordered_map>
 
+#include "mse/analysis/outputformat.h"
 #include "mse/analysis/signals.h"
 #include "mse/scene/blockrules.h"
 #include "mse/scene/blockwidths.h"
@@ -417,6 +418,27 @@ namespace mse
             block.ScriptCode = component.ScriptCode;
             block.ScriptAsset = component.ScriptAsset;
             block.OutputWidth = component.OutputWidth;
+            block.OutputInterval = component.OutputInterval;
+            block.OutputFormat = component.OutputFormat;
+            block.IncludeTime = component.IncludeTime;
+            block.OnError = component.OnError;
+            block.FilePath = component.FilePath;
+            block.FileAppend = component.FileAppend;
+            block.WriteHeader = component.WriteHeader;
+            block.FlushEachStep = component.FlushEachStep;
+            block.Host = component.Host;
+            block.Port = component.Port;
+            block.SocketProto = component.SocketProto;
+            block.Delimiter = component.Delimiter;
+            block.Topic = component.Topic;
+            block.ClientId = component.ClientId;
+            block.Qos = component.Qos;
+            block.Retain = component.Retain;
+            block.Username = component.Username;
+            block.Password = component.Password;
+            block.Ros2Proto = component.Ros2Proto;
+            block.Ros2MsgType = component.Ros2MsgType;
+            block.FrameId = component.FrameId;
             block.Parameter = component.Parameter;
             const BlockInputCount count = getBlockInputCount(component.Kind);
             const uint32_t inputs = count.Max > 0 ? static_cast<uint32_t>(component.Inputs.size()) : 0;
@@ -442,7 +464,7 @@ namespace mse
                 const Entity input = entities[found->second];
                 if(!hasBlockOutput(scene.TryGet<BlockComponent>(input)->Kind))
                 {
-                    addError(issues, block.Id, "inputs/" + std::to_string(k), "'" + scene.GetName(input) + (scene.TryGet<BlockComponent>(input)->Kind == BlockKind::ACTUATOR ? "' is an actuator: it has no output to take" : "' is a scope: it has no output to take"));
+                    addError(issues, block.Id, "inputs/" + std::to_string(k), "'" + scene.GetName(input) + "' is " + describeNoOutputBlock(scene.TryGet<BlockComponent>(input)->Kind) + ": it has no output to take");
                     continue;
                 }
                 block.Inputs.push_back(found->second);
@@ -496,6 +518,14 @@ namespace mse
                 else if(!component.ScriptCode.empty() && !component.ScriptAsset.empty())
                 {
                     addOnce(issues, block.Id, "script_asset", "a script block cannot set both script_code and script_asset");
+                }
+            }
+            if(isExternalOutputBlock(component.Kind))
+            {
+                const uint32_t wIdx = widths.IndexOf(block.Id);
+                if(wIdx < widths.Labels.size())
+                {
+                    block.OutputChannels = resolveOutputChannels(widths.Labels[wIdx], component.OutputFields).Names;
                 }
             }
             //the width as inferred (a block the inference left without one has an error that refuses the plan)
@@ -582,6 +612,10 @@ namespace mse
             if(plan.Blocks[ordered].Kind == BlockKind::ACTUATOR)
             {
                 plan.Actuators.push_back(ordered);
+            }
+            else if(isExternalOutputBlock(plan.Blocks[ordered].Kind))
+            {
+                plan.ExternalOutputs.push_back(ordered);
             }
         }
         if(plan.Order.size() < count)

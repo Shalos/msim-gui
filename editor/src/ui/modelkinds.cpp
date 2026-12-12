@@ -9,6 +9,7 @@
 
 #include "widgets.h"
 
+#include "mse/analysis/ros2client.h"
 #include "mse/scene/reflection.h"
 
 namespace mse::editor::ui
@@ -157,6 +158,14 @@ namespace mse::editor::ui
             return Icon::SOLVER;
         case BlockKind::SCRIPT:
             return Icon::SCRIPT;
+        case BlockKind::FILE_OUTPUT:
+            return Icon::CSV;
+        case BlockKind::SOCKET_OUTPUT:
+            return Icon::WORLD;
+        case BlockKind::MQTT_OUTPUT:
+            return Icon::SIGNALS;
+        case BlockKind::ROS2_OUTPUT:
+            return Icon::SOLVER;
         default:
             break;
         }
@@ -220,6 +229,88 @@ namespace mse::editor::ui
                 return slash == std::string::npos ? block.ScriptAsset : block.ScriptAsset.substr(slash + 1);
             }
             return "inline Lua";
+        }
+        case BlockKind::FILE_OUTPUT:
+        {
+            const char* fmt = "CSV";
+            switch(block.OutputFormat)
+            {
+            case BlockOutputFormat::CSV:
+                fmt = "CSV";
+                break;
+            case BlockOutputFormat::TSV:
+                fmt = "TSV";
+                break;
+            case BlockOutputFormat::JSON_OBJECT:
+            case BlockOutputFormat::JSON_ARRAY:
+                fmt = "JSON";
+                break;
+            case BlockOutputFormat::BINARY_F64:
+                fmt = "BIN64";
+                break;
+            case BlockOutputFormat::BINARY_F32:
+                fmt = "BIN32";
+                break;
+            }
+            if(block.FilePath.empty())
+            {
+                return std::string(fmt) + " -> (unset)";
+            }
+            const uint64_t slash = block.FilePath.find_last_of("/\\");
+            const std::string leaf = slash == std::string::npos ? block.FilePath : block.FilePath.substr(slash + 1);
+            return std::string(fmt) + " -> " + leaf;
+        }
+        case BlockKind::SOCKET_OUTPUT:
+        {
+            const char* proto = block.SocketProto == SocketProtocol::TCP_CLIENT ? "TCP" : "UDP";
+            const char* fmt = "CSV";
+            switch(block.OutputFormat)
+            {
+            case BlockOutputFormat::CSV:
+                fmt = "CSV";
+                break;
+            case BlockOutputFormat::TSV:
+                fmt = "TSV";
+                break;
+            case BlockOutputFormat::JSON_OBJECT:
+            case BlockOutputFormat::JSON_ARRAY:
+                fmt = "JSON";
+                break;
+            case BlockOutputFormat::BINARY_F64:
+            case BlockOutputFormat::BINARY_F32:
+                fmt = "Binary";
+                break;
+            }
+            const int32_t port = block.Port == 0 ? 9000 : block.Port;
+            return std::string(proto) + " " + block.Host + ":" + std::to_string(port) + " · " + fmt;
+        }
+        case BlockKind::MQTT_OUTPUT:
+        {
+            const int32_t port = block.Port == 0 ? 1883 : block.Port;
+            std::string detail = "MQTT " + block.Host + ":" + std::to_string(port);
+            if(!block.Topic.empty())
+            {
+                detail += " · " + block.Topic;
+            }
+            if(block.Retain)
+            {
+                detail += " (retain)";
+            }
+            return detail;
+        }
+        case BlockKind::ROS2_OUTPUT:
+        {
+            const char* proto = block.Ros2Proto == Ros2Transport::UDP_JSON ? "UDP" : "WS";
+            std::string topic;
+            normalizeRos2Topic(block.Topic, topic);
+            std::string detail = std::string("ROS 2 ") + proto;
+            if(!topic.empty())
+            {
+                detail += " " + topic;
+            }
+            detail += " · ";
+            detail += ros2ShortTypeName(block.Ros2MsgType);
+            return detail;
         }
         default:
             break;

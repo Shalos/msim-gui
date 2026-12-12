@@ -1523,7 +1523,7 @@ namespace mse::editor
 
     void registerUiCommands(CommandRegistry& registry)
     {
-        const Json panelNames = enumSchema({"hierarchy", "inspector", "viewport", "run", "system", "solver", "assets", "console", "history", "nodes", "timeline", "plot1", "plot2", "plot3", "plot4", "spectrum", "points", "graphics", "jacobian", "states", "library"},
+        const Json panelNames = enumSchema({"hierarchy", "inspector", "viewport", "run", "system", "solver", "assets", "console", "history", "nodes", "timeline", "plot1", "plot2", "plot3", "plot4", "spectrum", "points", "graphics", "jacobian", "states", "library", "export"},
                                            "The panel ('jacobian' is the Matrices inspector). run, system and solver are refused with the error panel_removed: the run controls are in the main toolbar and the status bar, the settings and the solver are pages of Properties (ui.inspect).");
         const Json frameNumber = integerSchema("Number of the last frame drawn.");
         const Json frameOnly = objectSchema({{"frame", frameNumber}});

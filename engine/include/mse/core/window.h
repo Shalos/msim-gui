@@ -19,6 +19,8 @@ namespace mse
         uint32_t Width = 1600;
         uint32_t Height = 900;
         bool Resizable = true;
+        // Opens borderless fullscreen on the primary monitor when true (ignored in headless mode).
+        bool Fullscreen = false;
     };
 
     enum class CursorShape : uint8_t

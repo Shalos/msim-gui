@@ -669,7 +669,7 @@ namespace mse::editor
             //a block's symbol, and a scope's preview
             if(!node.Block.empty())
             {
-                rows = std::max<uint64_t>(rows, node.HasOutput || node.Block == "actuator" ? BlockSymbolRows : ScopeSymbolRows);
+                rows = std::max<uint64_t>(rows, node.Block == "scope" ? ScopeSymbolRows : BlockSymbolRows);
             }
             return NodeTitleHeight + NodeRowHeight * static_cast<double>(rows) + NodePadding;
         }
@@ -3518,7 +3518,7 @@ namespace mse::editor
                 {
                     faults[found->second].push_back(static_cast<uint32_t>(std::strtoul(field.c_str() + 7, nullptr, 10)));
                 }
-                else if(field == "inputs" && node.Block == "scope")
+                else if(field == "inputs" && !node.HasOutput && node.Block != "actuator")
                 {
                     for(uint32_t k = 0; k < node.Inputs.size(); ++k)
                     {

@@ -66,9 +66,28 @@ namespace mse::runtime
         // --hud / --no-hud: the status window at start; neither: as the pack says.
         bool Hud = false;
         bool NoHud = false;
+        // --window / --no-window: force windowed 3D visualization or headless real-time console runner (default: the pack's visualization setting).
+        bool Window = false;
+        bool NoWindow = false;
+        // --controls / --no-controls: show or hide the interactive playback controls bar (default: the pack's controls setting).
+        bool Controls = false;
+        bool NoControls = false;
+        // --loop / --no-loop: automatically restart at end_time (default: the pack's loop setting; always false under --verify).
+        bool Loop = false;
+        bool NoLoop = false;
+        // --infinite / --no-infinite: run continuously past end_time (default: the pack's infinite setting; always false under --verify).
+        bool Infinite = false;
+        bool NoInfinite = false;
+        // --record / --no-record: record frames and contact events (default: the pack's record setting; always true under --verify).
+        bool Record = false;
+        bool NoRecord = false;
+        // --fullscreen / --no-vsync: borderless fullscreen and vertical sync override.
+        bool Fullscreen = false;
+        bool NoVsync = false;
         // --paused: the run starts paused.
         bool Paused = false;
-        // --speed X: the real-time factor at start.
+        // --speed X: the real-time factor at start (default: the pack's speed).
+        bool HasSpeed = false;
         double Speed = 1.0;
         // --steps N (headless): take N steps before the first frame; the run is paused after them.
         uint32_t Steps = 0;
@@ -95,6 +114,9 @@ namespace mse::runtime
         bool Validation = false;
         // --stats FILE (headless): timings as JSON.
         std::string Stats;
+        // --allow-external-outputs / --no-external-outputs: override whether external signal output blocks write outside the pack (always false under --verify).
+        bool AllowExternalOutputs = false;
+        bool NoExternalOutputs = false;
     };
 
     // Reads the command line (without the program name). False with `message` (one line) if it is wrong. With

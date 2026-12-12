@@ -112,12 +112,26 @@ namespace mse
         EndHooks();
     }
 
+    void SimRunner::FinishHooks()
+    {
+        if(mModel == nullptr || mHooksFinished)
+        {
+            return;
+        }
+        mHooksFinished = true;
+        for(const std::shared_ptr<SimRunHooks>& hooks : mHooks)
+        {
+            hooks->OnRunFinish(*this);
+        }
+    }
+
     void SimRunner::EndHooks()
     {
         if(mModel == nullptr)
         {
             return;
         }
+        mHooksFinished = true;
         for(const std::shared_ptr<SimRunHooks>& hooks : mHooks)
         {
             hooks->OnRunEnd(*this);
@@ -131,6 +145,7 @@ namespace mse
         //the hooks are the run's scripts (mse/sim/simhooks.h): their failure is logged as theirs, where the console
         //and a filter by category look for script errors
         logError("script", "{}", mError);
+        FinishHooks();
         return false;
     }
 
@@ -232,12 +247,13 @@ namespace mse
                 return false;
             }
         }
-        const uint64_t totalSteps = countSteps(info.EndTime, info.StepSize);
-        if(totalSteps > MaxRunSteps)
+        const uint64_t rawSteps = countSteps(info.EndTime, info.StepSize);
+        if(!options.Infinite && rawSteps > MaxRunSteps)
         {
             refuse(report, "the run would take more than " + std::to_string(MaxRunSteps) + " steps (end time / step size): raise the step size or lower the end time");
             return false;
         }
+        const uint64_t endSteps = std::min(rawSteps, MaxRunSteps);
         SimStartOptions used = options;
         used.MemoryLimit = std::clamp(options.MemoryLimit, MinRecordingBytes, MaxRecordingBytes);
         used.RecordEvery = std::max<uint32_t>(options.RecordEvery, 1);
@@ -257,13 +273,16 @@ namespace mse
             refuse(report, "the recording's memory limit of " + std::to_string(used.MemoryLimit) + " bytes holds fewer than two steps of this model (" + std::to_string(frameBytes) + " bytes each): raise the limit");
             return false;
         }
-        //the smallest interval n at which the steps 0, n, 2n, ... up to the end fit: floor(steps / n) + 1 <= capacity,
-        //that is n > steps / capacity
-        const uint64_t needed = totalSteps / capacity + 1;
-        if(needed > used.RecordEvery)
+        // In finite mode, raise RecordEvery so steps 0, n, 2n, ... up to endSteps fit inside MemoryLimit.
+        // In infinite mode, preserve caller's RecordEvery (auto-pausing recording if memory fills up).
+        if(!used.Infinite)
         {
-            used.RecordEvery = static_cast<uint32_t>(needed);
-            logWarn("sim", "the run of {} steps does not fit the recording's memory limit of {} bytes: one step in {} is recorded", totalSteps, used.MemoryLimit, used.RecordEvery);
+            const uint64_t needed = endSteps / capacity + 1;
+            if(needed > used.RecordEvery)
+            {
+                used.RecordEvery = static_cast<uint32_t>(needed);
+                logWarn("sim", "the run of {} steps does not fit the recording's memory limit of {} bytes: one step in {} is recorded", endSteps, used.MemoryLimit, used.RecordEvery);
+            }
         }
 
         //the run there was ends here, with its model and scene still in place for its hooks
@@ -285,7 +304,11 @@ namespace mse
         //kept in mHooks alone, so that Stop releases them
         used.Hooks.clear();
         mOptions = used;
-        mTotalSteps = totalSteps;
+        mEndSteps = endSteps;
+        mInfinite = used.Infinite;
+        mRecordingEnabled = used.Record;
+        mRecordingFull = false;
+        mContactLogReserved = false;
         mBodyEntities.clear();
         for(const SimBodyInfo& body : mModel->GetInfo().Bodies)
         {
@@ -322,11 +345,14 @@ namespace mse
         mState = SimState::PAUSED;
         mSceneDirty = true;
         mFrameCurrent = false;
+        mHooksFinished = false;
         mPauseRequested = false;
         mFinishRequested = false;
+        mRecordingFull = false;
+        mContactLogReserved = false;
         if(mPhysics != nullptr)
         {
-            //the log of this recording: its colliders, and all of its storage now, so that no step allocates for it
+            //the log of this recording: its colliders, and all of its storage now when recording is enabled so no step allocates for it
             const PhysicsWorld& world = *mPhysics->World;
             std::vector<ContactLogCollider> colliders;
             colliders.reserve(world.GetColliderCount());
@@ -336,7 +362,11 @@ namespace mse
             }
             ContactLog log(mOptions.ContactEventLimit);
             log.SetColliders(std::move(colliders));
-            log.Reserve(log.GetCapacity());
+            if(mRecordingEnabled)
+            {
+                log.Reserve(log.GetCapacity());
+                mContactLogReserved = true;
+            }
             mRecording->GetContactLog() = std::move(log);
             //the start state is a step like any other: what touches now begins at time 0
             mPhysics->World->ResetContacts();
@@ -359,13 +389,14 @@ namespace mse
                 FailFromHook(mHookError);
             }
         }
-        if(mState == SimState::PAUSED)
+        if(mState == SimState::PAUSED && mRecordingEnabled)
         {
             Record();
         }
-        if(mState == SimState::PAUSED && (mTotalSteps == 0 || mFinishRequested))
+        if(mState == SimState::PAUSED && ((!mInfinite && mEndSteps == 0) || mFinishRequested))
         {
             mState = SimState::FINISHED;
+            FinishHooks();
         }
         mFinishRequested = false;
         mPauseRequested = false;
@@ -385,7 +416,10 @@ namespace mse
         mFrameCurrent = false;
         mState = SimState::IDLE;
         mError.clear();
-        mTotalSteps = 0;
+        mEndSteps = 0;
+        mInfinite = false;
+        mRecordingFull = false;
+        mContactLogReserved = false;
         mAccumulator = 0.0;
         mSceneDirty = false;
     }
@@ -446,9 +480,19 @@ namespace mse
         }
         if(!mRecording->Append(mFrame))
         {
-            mState = SimState::FAILED;
-            mError = "the recording is full (" + std::to_string(mRecording->GetSampleCount()) + " steps in " + std::to_string(mRecording->GetMemoryBytes()) + " bytes): the run was stopped";
-            logError("sim", "{}", mError);
+            if(mInfinite)
+            {
+                mRecordingEnabled = false;
+                mRecordingFull = true;
+                logWarn("sim", "the recording is full ({} steps in {} bytes): recording paused while infinite simulation continues", mRecording->GetSampleCount(), mRecording->GetMemoryBytes());
+            }
+            else
+            {
+                mState = SimState::FAILED;
+                mError = "the recording is full (" + std::to_string(mRecording->GetSampleCount()) + " steps in " + std::to_string(mRecording->GetMemoryBytes()) + " bytes): the run was stopped";
+                logError("sim", "{}", mError);
+                FinishHooks();
+            }
         }
     }
 
@@ -464,6 +508,7 @@ namespace mse
             mState = SimState::FAILED;
             mError = std::move(message);
             logError("sim", "{}", mError);
+            FinishHooks();
             return false;
         };
         const uint64_t step = mModel->GetStepCount();
@@ -482,12 +527,22 @@ namespace mse
         {
             return fail(world.GetError() + "; the run was stopped");
         }
-        ContactLog& log = mRecording->GetContactLog();
-        for(const ContactEvent& event : world.GetEvents())
+        if(mRecordingEnabled)
         {
-            if(event.Phase != ContactPhase::PERSIST && !log.Append(event))
+            ContactLog& log = mRecording->GetContactLog();
+            for(const ContactEvent& event : world.GetEvents())
             {
-                return fail("the contact log is full (" + std::to_string(log.GetEvents().size()) + " events) at step " + std::to_string(step) + ": the run was stopped; a run can be started with a higher limit of contact events, up to " + std::to_string(MaxContactEventLimit));
+                if(event.Phase != ContactPhase::PERSIST && !log.Append(event))
+                {
+                    if(mInfinite)
+                    {
+                        mRecordingEnabled = false;
+                        mRecordingFull = true;
+                        logWarn("sim", "the contact log is full ({} events) at step {}: recording paused while infinite simulation continues", log.GetEvents().size(), step);
+                        break;
+                    }
+                    return fail("the contact log is full (" + std::to_string(log.GetEvents().size()) + " events) at step " + std::to_string(step) + ": the run was stopped; a run can be started with a higher limit of contact events, up to " + std::to_string(MaxContactEventLimit));
+                }
             }
         }
         if(!physics.Responds)
@@ -528,6 +583,7 @@ namespace mse
             mState = SimState::FAILED;
             mError = mHookError;
             logError("sim", "{}", mError);
+            FinishHooks();
             return false;
         }
         mFrameCurrent = false;
@@ -541,6 +597,7 @@ namespace mse
             mState = SimState::FAILED;
             mError = mModel->GetError();
             logError("sim", "{}", mError);
+            FinishHooks();
             return false;
         }
         mSceneDirty = true;
@@ -568,7 +625,7 @@ namespace mse
                 return FailFromHook(mHookError);
             }
         }
-        if(mModel->GetStepCount() % mOptions.RecordEvery == 0)
+        if(mRecordingEnabled && mModel->GetStepCount() % mOptions.RecordEvery == 0)
         {
             Record();
             if(mState == SimState::FAILED)
@@ -576,10 +633,11 @@ namespace mse
                 return false;
             }
         }
-        if(mModel->GetStepCount() >= mTotalSteps || mFinishRequested)
+        if((!mInfinite && mModel->GetStepCount() >= mEndSteps) || mFinishRequested)
         {
             mState = SimState::FINISHED;
             mFinishRequested = false;
+            FinishHooks();
         }
         return true;
     }
@@ -692,6 +750,45 @@ namespace mse
         return mSpeed;
     }
 
+    bool SimRunner::IsInfinite() const
+    {
+        return mInfinite;
+    }
+
+    void SimRunner::SetInfinite(bool infinite)
+    {
+        mInfinite = infinite;
+        if(!mInfinite && (mState == SimState::RUNNING || mState == SimState::PAUSED) && mModel != nullptr && mModel->GetStepCount() >= mEndSteps)
+        {
+            mState = SimState::FINISHED;
+            mFinishRequested = false;
+            mAccumulator = 0.0;
+            FinishHooks();
+        }
+    }
+
+    bool SimRunner::IsRecording() const
+    {
+        return mRecordingEnabled;
+    }
+
+    bool SimRunner::IsRecordingFull() const
+    {
+        return mRecordingFull;
+    }
+
+    void SimRunner::SetRecording(bool record)
+    {
+        mRecordingEnabled = record;
+        mRecordingFull = false;
+        if(mRecordingEnabled && mPhysics != nullptr && mRecording != nullptr && !mContactLogReserved)
+        {
+            ContactLog& log = mRecording->GetContactLog();
+            log.Reserve(log.GetCapacity());
+            mContactLogReserved = true;
+        }
+    }
+
     SimState SimRunner::GetState() const
     {
         return mState;
@@ -714,7 +811,7 @@ namespace mse
 
     uint64_t SimRunner::GetTotalSteps() const
     {
-        return mTotalSteps;
+        return mInfinite ? 0 : mEndSteps;
     }
 
     void SimRunner::SyncScene()

@@ -20,6 +20,8 @@ target_sources(mse_editorlib
         src/eventlog.cpp
         src/exportcommands.cpp
         src/exporter.cpp
+        src/exportpanel.cpp
+        src/libraryexporter.cpp
         src/filedialog.cpp
         src/gizmo.cpp
         src/groupcommands.cpp

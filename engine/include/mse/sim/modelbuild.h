@@ -140,6 +140,18 @@ namespace mse
         Vec3 GetElementForce(uint32_t body) const;
         Vec3 GetElementTorque(uint32_t body) const;
 
+        // A fifth additive force layer for host/SDK external wrenches (RuntimePlayer / C SDK), stacked after
+        // ElementForces (constant + contact + script + block + element + external, each only where set) so models
+        // that never call SetExternal* step bit-for-bit identically. Refuses ground, out-of-range, kinematic models,
+        // and non-finite values. Cleared in Begin().
+        bool SetExternalForce(uint32_t body, const Vec3& force);
+        bool SetExternalTorque(uint32_t body, const Vec3& torque);
+        bool SetExternalWrench(uint32_t body, const Vec3& force, const Vec3& torque);
+        void ClearExternalForce(uint32_t body);
+        void ClearExternalForces();
+        Vec3 GetExternalForce(uint32_t body) const;
+        Vec3 GetExternalTorque(uint32_t body) const;
+
         // The constant force and torque of a body as the model uses them now: the body's own (Body.force, Body.torque,
         // without its weight), world frame. SetBodyLoad replaces them between two steps - msim-core then gets the
         // new force plus the body's weight if Body.gravity is set, computed as the model's build computes it, so a

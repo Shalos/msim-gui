@@ -52,6 +52,10 @@ namespace mse::runtime
     {
         // The status window is shown (H toggles it; a failed run shows it whatever this says).
         bool Hud = true;
+        // Interactive bottom playback controls bar (Play/Pause, Step, Restart, Loop, Speed, Timeline Scrubber).
+        bool Controls = false;
+        // Allows interactive mouse orbit/pan/zoom and F framing in the 3D view.
+        bool AllowCameraControl = true;
         // Look through `Camera` from the start, also when the scene has a camera of its own (--camera). Without
         // it the free camera starts where the pack's scene - the document, as the editor shows it after the file
         // was opened - is first looked at from (makeStartCamera); the key F frames the scene as it stands then.
@@ -92,6 +96,9 @@ namespace mse::runtime
         bool IsHudShown() const;
         void SetHud(bool shown);
         const HudRect& GetHudRect() const;
+        bool AreControlsShown() const;
+        void SetControls(bool shown);
+        const HudRect& GetControlsRect() const;
         // The text of the status window's lines in the last frame it was drawn, separated by '\n'.
         const std::string& GetHudText() const;
         // True while the scene is seen through its own camera, false through the free camera.
@@ -138,12 +145,15 @@ namespace mse::runtime
         OverlayBatch mOverlay;
         std::vector<GeneratedDraw> mShapes;
         bool mHud = true;
+        bool mControls = false;
+        bool mAllowCameraControl = true;
         bool mRenderFailed = false;
         // The run (RuntimePlayer::GetRunCount) whose failure was logged; 0: none.
         uint32_t mLoggedRun = 0;
         uint32_t mLoggedFailures = 0;
         double mFrameSeconds = 0.0;
         HudRect mHudRect;
+        HudRect mControlsRect;
         std::string mHudText;
         RenderQuality mQuality;
         std::unique_ptr<RenderTarget> mSceneTarget;

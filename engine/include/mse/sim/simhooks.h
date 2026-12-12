@@ -52,6 +52,11 @@ namespace mse
         // frame time it was given. Not called by Step and RunToEnd: what the simulation computes must not depend
         // on it.
         virtual bool OnFrame(SimRunner& runner, double seconds, std::string& error) = 0;
+        // The run reached a terminal state (FINISHED or FAILED). Called at most once per run, before OnRunEnd, so
+        // external output sinks flush and close files as soon as the run finishes (before sim.stop).
+        virtual void OnRunFinish(SimRunner& /*runner*/)
+        {
+        }
         // The run ends: Stop, Reset (before the run begins again), a new Start, the runner's destruction. The
         // model and the scene still exist.
         virtual void OnRunEnd(SimRunner& runner) = 0;

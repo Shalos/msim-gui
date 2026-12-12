@@ -86,6 +86,29 @@ namespace mse
         std::string ScriptCode;
         std::string ScriptAsset;
         int32_t OutputWidth = 1;
+        // External signal output fields (file_output, ...).
+        double OutputInterval = 0.0;
+        BlockOutputFormat OutputFormat = BlockOutputFormat::CSV;
+        bool IncludeTime = true;
+        BlockIoErrorPolicy OnError = BlockIoErrorPolicy::WARN_DROP;
+        std::string FilePath;
+        bool FileAppend = false;
+        bool WriteHeader = true;
+        bool FlushEachStep = false;
+        std::string Host = "127.0.0.1";
+        int32_t Port = 0;
+        SocketProtocol SocketProto = SocketProtocol::UDP;
+        std::string Delimiter = "\\n";
+        std::string Topic = "msim/signals";
+        std::string ClientId = "msim";
+        int32_t Qos = 0;
+        bool Retain = false;
+        std::string Username;
+        std::string Password;
+        Ros2Transport Ros2Proto = Ros2Transport::ROSBRIDGE;
+        Ros2MessageType Ros2MsgType = Ros2MessageType::FLOAT64_MULTI_ARRAY;
+        std::string FrameId = "world";
+        std::vector<std::string> OutputChannels;
         std::string Parameter;
         // An expression block: its compiled text (variables u1 ... u<inputs>, then the parameters named in
         // ExpressionParameters, whose current values are read at every pass).
@@ -148,6 +171,8 @@ namespace mse
         // torque on (indices into SimModelInfo::Bodies, in the order the actuators first name them).
         std::vector<uint32_t> Actuators;
         std::vector<uint32_t> ActuatedBodies;
+        // The external signal output blocks (file_output, ...), as indices into Blocks in the order of a pass.
+        std::vector<uint32_t> ExternalOutputs;
     };
 
     // True if the scene has an entity with a Block component.

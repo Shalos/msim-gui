@@ -195,8 +195,60 @@ namespace mse
         UNIT_DELAY,
         TIME_DELAY,
         ZOH,
-        SCRIPT
+        SCRIPT,
+        FILE_OUTPUT,
+        SOCKET_OUTPUT,
+        MQTT_OUTPUT,
+        ROS2_OUTPUT
     };
+
+    // Wire encoding for external signal output blocks (file_output, ...). New values are appended: files hold names.
+    enum class BlockOutputFormat : uint8_t
+    {
+        CSV,
+        TSV,
+        JSON_OBJECT,
+        JSON_ARRAY,
+        BINARY_F64,
+        BINARY_F32
+    };
+
+    // How an external signal output block reacts to an I/O error during a run.
+    enum class BlockIoErrorPolicy : uint8_t
+    {
+        WARN_DROP,
+        FAIL_RUN
+    };
+
+    // Transport protocol for BlockKind::SOCKET_OUTPUT.
+    enum class SocketProtocol : uint8_t
+    {
+        UDP,
+        TCP_CLIENT
+    };
+
+    // Transport protocol for BlockKind::ROS2_OUTPUT.
+    enum class Ros2Transport : uint8_t
+    {
+        ROSBRIDGE,
+        UDP_JSON
+    };
+
+    // Standard ROS 2 message schema emitted by BlockKind::ROS2_OUTPUT.
+    enum class Ros2MessageType : uint8_t
+    {
+        FLOAT64_MULTI_ARRAY,
+        FLOAT64,
+        VECTOR3,
+        TWIST,
+        WRENCH,
+        POSE,
+        JOINT_STATE,
+        IMU
+    };
+
+    // Maximum total scalar channels combined by an external signal output block.
+    inline constexpr uint32_t MaxOutputChannels = 64;
 
     // What an actuator block (BlockKind::ACTUATOR) writes into the model (docs/architecture.md, "Actuators"): a
     // component of the force or the torque on a body (world frame, added to the scripts' and the contacts'), one of
@@ -504,6 +556,32 @@ namespace mse
         std::string ScriptCode;
         std::string ScriptAsset;
         int32_t OutputWidth = 1;
+        // External signal output block fields (file_output, ...): all omitted at default in scene files.
+        std::string OutputFields;
+        double OutputInterval = 0.0;
+        BlockOutputFormat OutputFormat = BlockOutputFormat::CSV;
+        bool IncludeTime = true;
+        BlockIoErrorPolicy OnError = BlockIoErrorPolicy::WARN_DROP;
+        std::string FilePath;
+        bool FileAppend = false;
+        bool WriteHeader = true;
+        bool FlushEachStep = false;
+        // Network external output fields (socket_output, ...): all omitted at default in scene files.
+        std::string Host = "127.0.0.1";
+        int32_t Port = 0;
+        SocketProtocol SocketProto = SocketProtocol::UDP;
+        std::string Delimiter = "\\n";
+        // MQTT / pub-sub output fields (mqtt_output, ros2_output): all omitted at default in scene files.
+        std::string Topic = "msim/signals";
+        std::string ClientId = "msim";
+        int32_t Qos = 0;
+        bool Retain = false;
+        std::string Username;
+        std::string Password;
+        // ROS 2 output fields (ros2_output): all omitted at default in scene files.
+        Ros2Transport Ros2Proto = Ros2Transport::ROSBRIDGE;
+        Ros2MessageType Ros2MsgType = Ros2MessageType::FLOAT64_MULTI_ARRAY;
+        std::string FrameId = "world";
     };
 
     // The entity's node in the node editor: where it stands, in the editor's canvas units (a body's node is 176 wide, an

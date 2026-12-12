@@ -438,6 +438,102 @@ namespace mse::editor
             case BlockKind::SCRIPT:
                 draw->AddRect(ImVec2(middle.x - 1.2f * r, middle.y - 0.8f * r), ImVec2(middle.x + 1.2f * r, middle.y + 0.8f * r), nodeColors().Detail, 2.0f, line);
                 return text("{ }", middle);
+            case BlockKind::FILE_OUTPUT:
+            {
+                const ImU32 color = nodeColors().Detail;
+                // Document page with folded corner on the left + outgoing arrow on the right
+                const float x0 = middle.x - 0.95f * r;
+                const float x1 = middle.x + 0.2f * r;
+                const float y0 = middle.y - 0.78f * r;
+                const float y1 = middle.y + 0.78f * r;
+                const float fold = 0.34f * r;
+                const ImVec2 page[6] = {
+                    ImVec2(x0, y0),
+                    ImVec2(x1 - fold, y0),
+                    ImVec2(x1, y0 + fold),
+                    ImVec2(x1, y1),
+                    ImVec2(x0, y1),
+                    ImVec2(x0, y0),
+                };
+                draw->AddPolyline(page, 6, color, line);
+                draw->AddLine(ImVec2(x1 - fold, y0), ImVec2(x1 - fold, y0 + fold), color, line);
+                draw->AddLine(ImVec2(x1 - fold, y0 + fold), ImVec2(x1, y0 + fold), color, line);
+                // Outgoing arrow
+                const float ax0 = x1 + 0.12f * r;
+                const float ax1 = middle.x + 1.0f * r;
+                draw->AddLine(ImVec2(ax0, middle.y), ImVec2(ax1, middle.y), color, line);
+                draw->AddLine(ImVec2(ax1 - 0.32f * r, middle.y - 0.32f * r), ImVec2(ax1, middle.y), color, line);
+                draw->AddLine(ImVec2(ax1 - 0.32f * r, middle.y + 0.32f * r), ImVec2(ax1, middle.y), color, line);
+                return block->FilePath.empty() ? std::string("file output") : block->FilePath;
+            }
+            case BlockKind::SOCKET_OUTPUT:
+            {
+                const ImU32 color = nodeColors().Detail;
+                // Network node + radiating signal waves + outgoing arrow
+                const ImVec2 nodeCenter(middle.x - 0.55f * r, middle.y);
+                draw->AddCircle(nodeCenter, 0.42f * r, color, 16, line);
+                draw->AddCircleFilled(nodeCenter, 0.14f * r, color);
+                // Two outgoing wave arcs approximated as crisp 3-segment chevrons
+                for(int wave = 0; wave < 2; ++wave)
+                {
+                    const float rx = (0.72f + 0.38f * static_cast<float>(wave)) * r;
+                    const float ry = (0.42f + 0.24f * static_cast<float>(wave)) * r;
+                    const ImVec2 arc[3] = {
+                        ImVec2(nodeCenter.x + rx - 0.16f * r, middle.y - ry),
+                        ImVec2(nodeCenter.x + rx, middle.y),
+                        ImVec2(nodeCenter.x + rx - 0.16f * r, middle.y + ry),
+                    };
+                    draw->AddPolyline(arc, 3, color, line);
+                }
+                const int32_t port = block->Port == 0 ? 9000 : block->Port;
+                return std::string(block->SocketProto == SocketProtocol::TCP_CLIENT ? "TCP " : "UDP ") + block->Host + ":" + std::to_string(port);
+            }
+            case BlockKind::MQTT_OUTPUT:
+            {
+                const ImU32 color = nodeColors().Detail;
+                // Broadcast antenna mast + base + symmetric radiating signal waves
+                const ImVec2 tip(middle.x, middle.y - 0.35f * r);
+                draw->AddLine(ImVec2(middle.x, middle.y + 0.75f * r), tip, color, line);
+                draw->AddLine(ImVec2(middle.x - 0.42f * r, middle.y + 0.75f * r), ImVec2(middle.x + 0.42f * r, middle.y + 0.75f * r), color, line);
+                draw->AddCircleFilled(tip, 0.16f * r, color);
+                for(int side = -1; side <= 1; side += 2)
+                {
+                    const float s = static_cast<float>(side);
+                    for(int wave = 0; wave < 2; ++wave)
+                    {
+                        const float dx = (0.45f + 0.35f * static_cast<float>(wave)) * r;
+                        const float dy = (0.34f + 0.22f * static_cast<float>(wave)) * r;
+                        const ImVec2 arc[3] = {
+                            ImVec2(tip.x + s * (dx - 0.14f * r), tip.y - dy),
+                            ImVec2(tip.x + s * dx, tip.y),
+                            ImVec2(tip.x + s * (dx - 0.14f * r), tip.y + dy),
+                        };
+                        draw->AddPolyline(arc, 3, color, line);
+                    }
+                }
+                return block->Topic.empty() ? std::string("MQTT") : ("MQTT " + block->Topic);
+            }
+            case BlockKind::ROS2_OUTPUT:
+            {
+                const ImU32 color = nodeColors().Detail;
+                // Iconic 3x3 ROS node dot grid
+                const float spacing = 0.56f * r;
+                const float dotRadius = 0.16f * r;
+                for(int row = -1; row <= 1; ++row)
+                {
+                    for(int col = -1; col <= 1; ++col)
+                    {
+                        const ImVec2 pt(middle.x + static_cast<float>(col) * spacing, middle.y + static_cast<float>(row) * spacing);
+                        draw->AddCircleFilled(pt, dotRadius, color, 10);
+                    }
+                }
+                const char* proto = block->Ros2Proto == Ros2Transport::UDP_JSON ? "ROS 2 UDP" : "ROS 2";
+                if(block->Topic.empty())
+                {
+                    return std::string(proto);
+                }
+                return std::string(proto) + " " + (block->Topic.front() == '/' ? block->Topic : ("/" + block->Topic));
+            }
             }
             return {};
         }
@@ -1469,13 +1565,82 @@ namespace mse::editor
         {
             return;
         }
-        ResultsCache& cache = const_cast<EditorSession&>(context.GetSession()).GetResultsCache();
+        const EditorSession& session = context.GetSession();
+        const SimRunner& runner = session.GetSimRunner();
+        const SimState runState = runner.GetState();
+        const bool runActive = runState == SimState::RUNNING || runState == SimState::PAUSED;
+        const std::shared_ptr<SimRecording> recording = runner.GetRecording();
+        const bool recordingEmpty = recording == nullptr || recording->GetSampleCount() == 0;
+        const ScopeRing* ring = (runActive && (!runner.IsRecording() || recordingEmpty) && session.GetBlockRun() != nullptr) ? session.GetBlockRun()->FindScopeRing(node.Id) : nullptr;
+        const bool useRing = ring != nullptr && ring->Count > 0 && ring->Width > 0;
+
+        ResultsCache& cache = const_cast<EditorSession&>(session).GetResultsCache();
         std::vector<PlotSeries> series;
-        resolvePlot(cache, scope.Plot, series);
         double from = 0.0;
         double to = 0.0;
+        bool hasWindow = false;
+        if(useRing)
+        {
+            ScopeRingCache* ringCache = nullptr;
+            for(ScopeRingCache& entry : mScopeRingCaches)
+            {
+                if(entry.Entity == node.Id)
+                {
+                    ringCache = &entry;
+                    break;
+                }
+            }
+            if(ringCache == nullptr)
+            {
+                if(mScopeRingCaches.size() >= MaxScopeTabs)
+                {
+                    mScopeRingCaches.erase(mScopeRingCaches.begin());
+                }
+                mScopeRingCaches.push_back(ScopeRingCache{node.Id});
+                ringCache = &mScopeRingCaches.back();
+            }
+            if(ringCache->Source != ring || ringCache->WriteCount != ring->WriteCount)
+            {
+                ring->CopyOrdered(ringCache->Times, ringCache->Flat);
+                const uint32_t width = ring->Width;
+                const uint64_t samples = ringCache->Times.size();
+                ringCache->Channels.resize(width);
+                for(uint32_t ch = 0; ch < width; ++ch)
+                {
+                    ringCache->Channels[ch].resize(samples);
+                    for(uint64_t s = 0; s < samples; ++s)
+                    {
+                        ringCache->Channels[ch][s] = ringCache->Flat[s * width + ch];
+                    }
+                }
+                ringCache->Source = ring;
+                ringCache->WriteCount = ring->WriteCount;
+            }
+            if(!ringCache->Times.empty())
+            {
+                to = ringCache->Times.back();
+                from = scope.Span > 0.0 ? std::max(ringCache->Times.front(), to - scope.Span) : ringCache->Times.front();
+                hasWindow = true;
+            }
+            series.resize(scope.Plot.Curves.size());
+            for(uint32_t k = 0; k < scope.Plot.Curves.size(); ++k)
+            {
+                series[k].Label = scope.Plot.Curves[k].Label.empty() ? scope.Plot.Curves[k].Signal : scope.Plot.Curves[k].Label;
+                series[k].Color = scope.Plot.Curves[k].Color;
+                if(k < ringCache->Channels.size() && !ringCache->Times.empty())
+                {
+                    series[k].X = &ringCache->Times;
+                    series[k].Y = &ringCache->Channels[k];
+                }
+            }
+        }
+        else
+        {
+            resolvePlot(cache, scope.Plot, series);
+            hasWindow = getScopeWindow(cache, scope, from, to);
+        }
         std::string shown = "no results";
-        if(getScopeWindow(cache, scope, from, to))
+        if(hasWindow)
         {
             // the points of every curve, then their common range of values
             std::vector<std::vector<double>> xs(series.size());
@@ -3428,7 +3593,7 @@ namespace mse::editor
                 const float inputLabels = node.Inputs.empty() ? 0.12f : 0.3f;
                 const ImVec2 symbolMin = toScreen(node.X + inputLabels * node.Width, node.Y + NodeTitleHeight + 2.0);
                 const ImVec2 symbolMax = toScreen(node.X + (node.HasOutput || !node.Outputs.empty() ? 0.82 : 0.96) * node.Width, node.Y + node.Height - NodePadding);
-                if(node.HasOutput || node.Block == "actuator")
+                if(node.Block != "scope")
                 {
                     const std::string symbol = drawBlockSymbol(draw, font, fontSize, readable && visible, scene, node, symbolMin, symbolMax);
                     context.ItemRect(names[i] + "/symbol", symbolMin, symbolMax, visible, false, symbol);

@@ -66,6 +66,12 @@ namespace mse
         // std::nullopt uses scene.GetStartState(); a nil Uuid() forces the built-in "Model definition" start state;
         // a non-nil Uuid starts from that named snapshot on the scene.
         std::optional<Uuid> StartStateOverride;
+        // True: run continuously without stopping at EndTime (GetTotalSteps() == 0); recording full auto-pauses
+        // recording instead of failing the run.
+        bool Infinite = false;
+        // False: skip SimRecording frame appends and ContactLog event appends (0 memory/allocations per step while
+        // physics contacts, forces, scripts, blocks, ScopeRing buffers, and external outputs still run).
+        bool Record = true;
     };
 
     // What a call that steps did.
@@ -163,6 +169,17 @@ namespace mse
         void SetSpeed(double factor);
         double GetSpeed() const;
 
+        // Infinite play mode: when true, stepping never stops at EndTime (GetTotalSteps() returns 0). Switching to
+        // false mid-run past mEndSteps immediately finishes the run and invokes OnRunFinish. Does not reopen FINISHED.
+        bool IsInfinite() const;
+        void SetInfinite(bool infinite);
+
+        // Toggleable recording: when false, frames and contact events are not appended to SimRecording (0 memory
+        // growth). Toggling false -> true mid-run appends subsequent steps without erasing earlier segments.
+        bool IsRecording() const;
+        bool IsRecordingFull() const;
+        void SetRecording(bool record);
+
         SimState GetState() const;
         // Why the run failed; empty otherwise.
         const std::string& GetError() const;
@@ -230,6 +247,7 @@ namespace mse
         struct Physics;
 
         void BeginRecording();
+        void FinishHooks();
         void EndHooks();
         bool FailFromHook(std::string& error);
         bool StepOnce();
@@ -259,11 +277,16 @@ namespace mse
         SimState mState = SimState::IDLE;
         std::string mError;
         std::string mHookError;  // scratch error passed to hooks, reused so StepOnce allocates nothing
-        uint64_t mTotalSteps = 0;
+        uint64_t mEndSteps = 0;
+        bool mInfinite = false;
+        bool mRecordingEnabled = true;
+        bool mRecordingFull = false;
+        bool mContactLogReserved = false;
         double mSpeed = 1.0;
         double mAccumulator = 0.0;  // frame time not yet simulated, in simulated seconds
         bool mSceneDirty = false;  // the copy's transforms are behind the model's state
         std::vector<std::shared_ptr<SimRunHooks>> mHooks;  // in the order they are called; empty: nothing is called
+        bool mHooksFinished = false;  // OnRunFinish has been called for the current run
         bool mPauseRequested = false;  // a hook asked for a pause after the step in progress
         bool mFinishRequested = false;  // a hook asked for the run to end with the step in progress
     };

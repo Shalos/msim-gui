@@ -117,6 +117,25 @@ namespace mse::editor
                 (std::string_view(key) == "width" ? options.Width : options.Height) = static_cast<uint32_t>(size);
             }
             options.Hud = getFlag(context, "hud", true);
+            options.Visualization = getFlag(context, "visualization", true);
+            options.Controls = getFlag(context, "controls", false);
+            options.Loop = getFlag(context, "loop", false);
+            options.StartPaused = getFlag(context, "start_paused", false);
+            if(context.Find("speed") != nullptr)
+            {
+                const double speed = context.GetNumber("speed");
+                if(!(speed >= 0.01 && speed <= 100.0))
+                {
+                    return context.FailParam("speed", "must be between 0.01 and 100");
+                }
+                options.Speed = speed;
+            }
+            options.AllowExternalOutputs = getFlag(context, "allow_external_outputs", false);
+            options.AllowCameraControl = getFlag(context, "allow_camera_control", true);
+            options.Fullscreen = getFlag(context, "fullscreen", false);
+            options.VSync = getFlag(context, "vsync", true);
+            options.Infinite = getFlag(context, "infinite", false);
+            options.Record = getFlag(context, "record", true);
             // the schema's enumeration has refused every other text
             parseMechanismMode(context.GetString("mechanism", std::string(getMechanismModeName(options.Mechanism))), options.Mechanism);
             parseQualityPreset(context.GetString("quality", std::string(getQualityPresetName(options.Quality))), options.Quality);
@@ -307,6 +326,78 @@ namespace mse::editor
             context.Result() = std::move(result);
             return true;
         }
+
+        bool exportLibraryCommand(CommandContext& context)
+        {
+            const std::filesystem::path path = context.GetString("path");
+            if(path.empty())
+            {
+                return context.FailParam("path", "must not be empty");
+            }
+            LibraryExportOptions options;
+            if(!readOptions(context, options.Pack))
+            {
+                return false;
+            }
+            options.Identifier = context.GetString("identifier");
+            if(options.Identifier.size() > MaxExportNameBytes)
+            {
+                return context.FailParam("identifier", "text of at most " + std::to_string(MaxExportNameBytes) + " bytes");
+            }
+            parseLibraryLinkage(context.GetString("linkage", "static"), options.Linkage);
+            options.CxxStandard = context.GetString("cxx_standard", "20");
+            options.EmbedPack = getFlag(context, "embed_pack", true);
+            options.GenerateCmake = getFlag(context, "generate_cmake", true);
+            options.GenerateCppWrapper = getFlag(context, "generate_cpp_wrapper", true);
+            options.GenerateExample = getFlag(context, "generate_example", true);
+            options.BundleSdk = getFlag(context, "bundle_sdk", true);
+            options.Overwrite = getFlag(context, "overwrite", false);
+            if(context.Find("sdk_dir") != nullptr)
+            {
+                options.SdkDir = context.GetString("sdk_dir");
+                if(options.SdkDir.empty())
+                {
+                    return context.FailParam("sdk_dir", "must not be empty");
+                }
+            }
+            if(!checkValid(context))
+            {
+                return false;
+            }
+            LibraryExportResult exported;
+            std::string error;
+            if(!exportLibrary(context.GetScene(), context.GetSession().GetProjectDirectory(), path, options, exported, error))
+            {
+                if(error.rfind("include ", 0) == 0)
+                {
+                    return context.FailParam("include", error);
+                }
+                if(error.rfind("the SDK directory", 0) == 0 || error.rfind("the msim_sdk directory", 0) == 0)
+                {
+                    return context.Find("sdk_dir") != nullptr ? context.FailAt("sdk_dir", ErrorFile, error) : context.FailCode(ErrorFile, error);
+                }
+                if(error.rfind("the output ", 0) == 0 || error.rfind("cannot write", 0) == 0 || error.rfind("cannot create", 0) == 0)
+                {
+                    return context.FailAt("path", ErrorFile, error);
+                }
+                return context.Fail(error);
+            }
+            Json& res = context.Result();
+            res["path"] = path.string();
+            res["identifier"] = exported.Identifier;
+            res["linkage"] = std::string(getLibraryLinkageName(options.Linkage));
+            res["embed_pack"] = options.EmbedPack;
+            res["sdk_bundled"] = exported.SdkBundled;
+            Json files = Json::array();
+            for(const std::string& file : exported.Files)
+            {
+                files.push_back(file);
+            }
+            res["files"] = std::move(files);
+            res["total_bytes"] = exported.TotalBytes;
+            res["report"] = exported.Report.ToJson();
+            return true;
+        }
     }
 
     void registerExportCommands(CommandRegistry& registry)
@@ -331,6 +422,17 @@ namespace mse::editor
             {"width", integerSchema("Width of the program's window at its start, 16 to 16384 (default 1280)."), false},
             {"height", integerSchema("Height of the program's window, 16 to 16384 (default 720)."), false},
             {"hud", booleanSchema("False: the program starts without its status window (default true; the key H shows and hides it)."), false},
+            {"visualization", booleanSchema("False: the exported program runs headless in real time without creating a window or graphics device (default true; overridden by --window / --no-window)."), false},
+            {"controls", booleanSchema("True: the windowed program shows an interactive bottom playback controls bar with play/pause, step, restart, loop, speed and timeline scrubber (default false; overridden by --controls / --no-controls)."), false},
+            {"loop", booleanSchema("True: the simulation automatically restarts when it reaches end_time (default false; overridden by --loop / --no-loop; always false under --verify)."), false},
+            {"start_paused", booleanSchema("True: the windowed program starts paused at t = 0 (default false; ignored in non-interactive headless real-time mode)."), false},
+            {"speed", numberSchema("Real-time playback speed multiplier at start, 0.01 to 100 (default 1.0)."), false},
+            {"allow_external_outputs", booleanSchema("True: external signal output blocks (file/socket/MQTT/ROS 2) are enabled by default in the exported program (default false; --no-external-outputs disables; always false under --verify)."), false},
+            {"allow_camera_control", booleanSchema("False: disables interactive mouse orbit/pan/zoom and camera framing in the windowed program (default true)."), false},
+            {"fullscreen", booleanSchema("True: the windowed program starts borderless fullscreen on the primary monitor (default false; --fullscreen also enables)."), false},
+            {"vsync", booleanSchema("False: disables vertical sync in the windowed program (default true; --no-vsync also disables)."), false},
+            {"infinite", booleanSchema("True: runs continuously without stopping at end_time (default false; overridden by --infinite / --no-infinite; always false under --verify)."), false},
+            {"record", booleanSchema("False: disables SimRecording frame and contact log appends for O(1) memory while physics, blocks and external outputs keep running (default true; overridden by --record / --no-record; always true under --verify)."), false},
             {"script_instructions", integerSchema("Most instructions of the Lua virtual machine one callback of a script may execute in the program's run (default 10000000, from 1000 to 1099511627776): what sim.start was given for the run to reproduce."), false},
             {"script_memory_mb", numberSchema("Memory the program's Lua state may use, in MiB (default 64, from 1 to 1024): what sim.start was given for the run to reproduce."), false},
             {"quality", enumSchema({"low", "medium", "high", "ultra"}, "The graphics quality the program draws with (default high; the presets of view.set_quality: shadows, ambient occlusion, anti-aliasing, resolution scale, frame cap, vsync). The program's --quality overrides it."), false},
@@ -360,6 +462,40 @@ namespace mse::editor
         runtimeResult.push_back({"total_bytes", integerSchema("Size of the file that was written: program, pack and the trailer of 32 bytes.")});
         runtimeResult.push_back({"manifest", anySchema("The manifest file that was written ('<path>.manifest.json'), or null.")});
         runtimeResult.push_back({"notices", anySchema("The notices file that was written ('<path>.NOTICES.txt'), or null.")});
+
+        std::vector<SchemaProperty> libraryParams = {
+            {"path", pathSchema("The output directory to write the C/C++ library and CMake project into.")},
+            {"identifier", stringSchema("C identifier / namespace stem for generated symbols and files (default: sanitized scene name)."), false},
+            {"linkage", enumSchema({"static", "shared"}, "Linkage of the generated model wrapper library (default 'static')."), false},
+            {"cxx_standard", enumSchema({"17", "20"}, "C++ standard for generated CMakeLists.txt and C++ example (default '20')."), false},
+            {"embed_pack", booleanSchema("True: embed the cooked .msimpak bytes in src/<id>_pack_data.c (default true). False: write external data/<id>.msimpak."), false},
+            {"generate_cmake", booleanSchema("True: generate a portable Windows/Linux CMakeLists.txt (default true)."), false},
+            {"generate_cpp_wrapper", booleanSchema("True: generate the header-only C++ wrapper include/<id>_model.hpp (default true)."), false},
+            {"generate_example", booleanSchema("True: generate ready-to-build C99 and C++ example consumers under examples/ (default true)."), false},
+            {"bundle_sdk", booleanSchema("True: copy msim_sdk headers and shared/import libraries from the discovered SDK directory into include/ and lib/ (default true)."), false},
+            {"sdk_dir", pathSchema("Explicit msim_sdk directory containing include/msim_sdk.h and lib/ (default: MSE_SDK_DIR or sdk/ beside msim-editor)."), false},
+        };
+        libraryParams.insert(libraryParams.end(), common.begin(), common.end());
+
+        const Json reportSchema = objectSchema({
+            {"bytes", integerSchema("Size of the cooked pack in bytes.")},
+            {"sha256", stringSchema("SHA-256 of the pack's bytes, 64 hexadecimal digits.")},
+            {"entries", arraySchema(entry, "What the pack holds, in the order of the names.")},
+            {"left_out", arraySchema(leftOut, "References that could not be packed (only with allow_missing).")},
+            {"dynamic_requires", arraySchema(dynamicRequire, "Calls of require whose module name is computed.")},
+            {"dropped", arraySchema(stringSchema("What was left out, in words."), "What the packed scene leaves out of the document.")},
+            {"warnings", arraySchema(stringSchema("Warning."), "Export warnings.")},
+        });
+        const std::vector<SchemaProperty> libraryResult = {
+            {"path", stringSchema("The output directory that was written.")},
+            {"identifier", stringSchema("The sanitized C identifier used for generated filenames and symbols.")},
+            {"linkage", enumSchema({"static", "shared"}, "Linkage of the generated model library.")},
+            {"embed_pack", booleanSchema("True if the pack bytes were embedded in C source, false if written to data/<id>.msimpak.")},
+            {"sdk_bundled", booleanSchema("True if msim_sdk binary libraries were bundled into lib/.")},
+            {"files", arraySchema(stringSchema("Relative file path."), "Relative paths of every file written into the output directory.")},
+            {"total_bytes", integerSchema("Total size in bytes of all written files.")},
+            {"report", reportSchema},
+        };
 
         const auto object = [](const std::vector<SchemaProperty>& properties)
         {
@@ -400,6 +536,13 @@ namespace mse::editor
                            CommandEffect::SESSION,
                            example(R"({"path": "slider_crank_program", "runtime": "runtime_stand_in", "overwrite": true})"),
                            exportRuntime});
+        registry.Register({"export.library",
+                           "Writes the scene as a portable C99/C++ model library and CMake SDK project wrapping msim_sdk. Generates typed C99 headers (include/<id>_model.h), implementation (src/<id>_model.c), optional embedded pack bytes (src/<id>_pack_data.c) or external data/<id>.msimpak, header-only C++ wrapper (include/<id>_model.hpp), C99 and C++ real-time consumer examples (examples/main.c, examples/main.cpp), portable Windows/Linux CMakeLists.txt, README.md, THIRD-PARTY-NOTICES.txt, and manifest.json. When bundle_sdk is true (default), copies msim_sdk headers and shared/import libraries from sdk/ beside msim-editor (or MSE_SDK_DIR / sdk_dir) into include/ and lib/.",
+                           object(libraryParams),
+                           object(libraryResult),
+                           CommandEffect::SESSION,
+                           example(R"({"path": "slider_crank_sdk", "bundle_sdk": false, "overwrite": true})"),
+                           exportLibraryCommand});
         registry.Register({"export.inspect",
                            "Checks an exported file - a pack (.msimpak) or an exported program - and says what it holds: the trailer if there is one, the pack's header and index, every entry's checksum. A file that is damaged, cut short or no pack fails "
                            "the command with file_error and a line that names what is wrong.",

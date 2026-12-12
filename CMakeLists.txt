@@ -5,6 +5,8 @@ project(msim-gui VERSION 0.1.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+# Required so the shared msim_sdk library links cleanly against static engine and third-party archives on Linux/Unix.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 option(MSE_BUILD_TESTS "Build the test programs" OFF)
 option(MSE_WARNINGS_AS_ERRORS "Treat compiler warnings in the project's own targets as errors" OFF)
@@ -54,7 +56,7 @@ include(mseshaders)
 # -DFETCHCONTENT_SOURCE_DIR_MSIM_CORE=<path to msim-core> (and -DFETCHCONTENT_SOURCE_DIR_MATHLIB=<path to mathlib>)
 include(FetchContent)
 FetchContent_Declare(msim_core
-    GIT_REPOSITORY https://github.com/shalos/msim-core.git
+    GIT_REPOSITORY https://github.com/Shalos/msim-core.git
     GIT_TAG v0.7.1
 )
 FetchContent_MakeAvailable(msim_core)

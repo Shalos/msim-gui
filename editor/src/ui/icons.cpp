@@ -139,9 +139,11 @@ namespace mse::editor::ui
             {Icon::FIELDS, "FIELDS", "list-plus", 0xE23F},
             {Icon::TABLE, "TABLE", "table-2", 0xE2F9},
             {Icon::GROUP, "GROUP", "group", 0xE464},
+            {Icon::INFINITE_PLAY, "INFINITE_PLAY", "infinity", 0xE1E7},
+            {Icon::RECORD, "RECORD", "circle-dot", 0xE345},
         };
         constexpr uint32_t IconCount = sizeof(Icons) / sizeof(Icons[0]);
-        static_assert(IconCount == static_cast<uint32_t>(Icon::GROUP), "one row per enumerator");
+        static_assert(IconCount == static_cast<uint32_t>(Icon::RECORD), "one row per enumerator");
         constexpr bool inOrder()
         {
             for(uint32_t i = 0; i < IconCount; ++i)

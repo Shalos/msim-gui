@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "mse/analysis/blockrun.h"
 #include "mse/asset/assetregistry.h"
 #include "mse/core/uuid.h"
 #include "mse/editor/collideroverlay.h"
@@ -79,11 +80,20 @@ namespace mse::editor
         // editing the document does not change a run. ReplaceScene ends the run.
         SimRunner& GetSimRunner();
         const SimRunner& GetSimRunner() const;
+        // Default simulation run options toggled from the toolbar / Simulate menu / sim.set_options.
+        // Reset to finite + recording on ReplaceScene so document switches never leak options across models.
+        bool GetSimInfinite() const;
+        void SetSimInfinite(bool infinite);
+        bool GetSimRecord() const;
+        void SetSimRecord(bool record);
         // The Script components of the current run (mse/script/scriptrun.h): what sim.status reports of them.
         // nullptr if there is no run or the run has no scripts. `usesInput`: the run reads the frame host's input,
         // so it is ended when the frame host changes. The sim commands set it; Stop through ClearScriptRun.
         const std::shared_ptr<ScriptRun>& GetScriptRun() const;
         void SetScriptRun(std::shared_ptr<ScriptRun> run, bool usesInput);
+        // The BlockRun of the current run (mse/analysis/blockrun.h): provides live external output telemetry for sim.status.
+        const std::shared_ptr<BlockRun>& GetBlockRun() const;
+        void SetBlockRun(std::shared_ptr<BlockRun> run);
         // The directory script files and the scene's assets are read from: the document's, or the working
         // directory while the document has no file.
         std::filesystem::path GetProjectDirectory() const;
@@ -184,7 +194,10 @@ namespace mse::editor
         uint64_t mSavedSerial = 0;
         bool mQuitRequested = false;
         SimRunner mSimRunner;
+        bool mSimInfinite = false;
+        bool mSimRecord = true;
         std::shared_ptr<ScriptRun> mScriptRun;
+        std::shared_ptr<BlockRun> mBlockRun;
         bool mScriptRunUsesInput = false;
         ScriptError mScriptError;
         bool mScriptRunning = false;
